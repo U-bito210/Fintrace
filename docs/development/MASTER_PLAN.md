@@ -257,6 +257,8 @@ fact 必须直接绑定 Evidence；inference 必须能追踪其依赖的 Fact；
 
 **status 词表（v3.3 补充，与实现对齐）**：纯读取失败用 `error`（+ error_code）；成功路径按产出完整度分级 —— `ok`（完整）、`partial`（有产出但有阻断性缺口，如 `normalize_cn_financials` 未形成可计算报表、`analyze_cn_financials` 有指标未产出）、`blocked`（完全无产出，如 `analyze_cn_financials` 遇到纯扫描页）。分级表示**数据完整度，不表示结论可用性**；结论能否输出仍由 Validator 决定。
 
+文档层与结论层工具另有四个同为"执行完成"的状态，一并纳入词表：`clean`（`detect_cn_scope_signals` 跑完全程、确实未定位到口径信号；与解析不出事实的 `blocked` 不同）、`degraded`（`ingest_cn_document` 透传文档层 `DOC_STATUS_DEGRADED` —— `available_at` 系推断，仅供参考）、`unavailable`（`analyze_cn_thesis_fragility` 图上没有 Thesis，无从下手）、`invalid`（工具自带的 validator 判该对象不成立，如 `resolve_cn_source_conflicts`）。**闸门对它们的处理见 `research_gate.py:32-47`：`ok/partial/clean/degraded` 计为有产出的执行；`blocked/unavailable` 不是调用失败但不计入 `required_tools` 覆盖率；`invalid` 以 `tool_invalid:{tool}` 阻断，不再冒充 `tool_error`；词表外的任何状态一律 fail-closed**（`tests/test_cn_research_gate_status_contract.py` 会断言文档层的每个 `DOC_STATUS_*` 都被分类，新增状态忘了归类会先红）。注意证据采信仍只认 `ok`（`snapshot_evidence_records`），比闸门更保守，分级状态不会放进数字结论。消融指标「错误结论泄漏」自 v3.7 起读同一个 `USABLE_STATUSES`：`src/cn/ablation_agent.py::is_error_conclusion_leakage` 把「没有任何可用产出」定义为该常量的补集，所以分级状态不再被要求必须拒绝；它比闸门更严的一侧（`blocked/unavailable` 仍算数据缺口）由 `tests/test_cn_agent_ablation.py` 逐状态钉住。
+
 ### 9.4 检索与引用契约（修正 v2 错误）
 
 - chunk_id ≠ evidence_id：**只有真正用于支持 Claim 的 chunk 才进入 Evidence Ledger**

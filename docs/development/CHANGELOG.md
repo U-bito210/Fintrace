@@ -1,6 +1,210 @@
 # CHANGELOG.md — 开发文档体系变更记录
 
-> 版本：v2.0 → v3.0 → v3.1 → v3.2 → v3.3 → **v3.3.1 台账同步** ｜ 变更日期：2026-10-08
+> 版本：v2.0 → v3.0 → v3.1 → v3.2 → v3.3 → v3.3.1 → v3.4 → v3.5 → v3.6 → **v3.7 消融泄漏判定收口** ｜ 变更日期：2026-10-26
+
+---
+
+## v3.7 泄漏判定不再把「跑完但产出分级」当成数据事故（2026-10-26）
+
+### 一、缺陷
+
+`scripts/run_agent_ablation.py:209` 用 `has_tool_error = any(trace.result_status != "ok")` 决定一次轨迹是否
+"出了工具错误"，与 v3.4 修掉的闸门判据同源。
+
+后果不是少拦，是**错判健康管道**：`detect_cn_scope_signals` 诚实返回 `clean`（"跑完了，没定位到信号"）、
+文档摄取按 §9.3 返回 `partial`/`degraded`，这些都会被算成事故轨迹，进而要求答案必须是拒绝话术；
+模型正常下结论就记 `error_conclusion_leakage=1`。而 CI 阈值是 `0.0`（`check_ablation_thresholds.py:22`），
+也就是说一次完全正常的真实跑随时能把门禁判红，且红得毫无道理。
+
+### 二、修法：规则搬到判定层，词表与闸门共用一个常量
+
+判定逻辑从脚本里抽到 `src/cn/ablation_agent.py::is_error_conclusion_leakage`（紧挨消费它的
+`compute_ablation_metrics`），谓词改为 `status not in USABLE_STATUSES` —— 该常量直接从
+`src/validation/research_gate.py` 导入，不再本地重列。脚本调用点只传参，注释指向规则出处。
+
+保守的那一半**一处没松**：`error` / `invalid` / `blocked` / `unavailable` / 任何未登记状态（含空串、
+`succeeded`、大写 `OK`）照样要求拒绝；`negative_case` 与"拒绝话术须同时有闸门拒绝背书"原样保留；
+空轨迹（`direct_llm` 无工具）判定不变。`blocked`/`unavailable` 闸门不拦，但这里仍算数据缺口 ——
+指标的职责是"结论背后没有可用产出"，宁可多要一次拒绝。拒绝话术清单逐字照搬，收窄它是另一个决定。
+
+### 三、实测与反向对照
+
+新增 18 条测试项（10 个函数，参数化后 18 项；该文件现共 50 项，全 mock、不碰网络）。两次对照：
+
+1. 把谓词临时换回 `!= "ok"`，**整文件**重跑 → `3 failed, 47 passed`，失败的恰好是
+   `partial` / `clean` / `degraded` 三条。旧 bug 被钉在它本来的位置上，没有顺手改宽别的判定。
+2. 删掉脚本的 import → 委派测试以 `AttributeError` 失败。该测试断言的是
+   `runner.is_error_conclusion_leakage is is_error_conclusion_leakage`（对象同一性），所以漏 import
+   和"脚本里另写一份规则"两种漂移都拦得住。写这条对照的当天，第一版测试只断言调用点出现函数名，
+   漏 import 让它照样通过 —— 是 `--dry-run` 实跑把它抓出来的。
+
+**读数没变，这点必须写清楚**：`--dry-run` 在两种规则下产物逐列相同，四个变体的泄漏率都是
+`0.7143 / 0.7143 / 0.7143 / 0.0000`，门禁 `exit 0`，五条阈值原样。原因是 mock provider 从不发出
+"可用但非 ok"的状态，所以这个缺陷在离线产物里**测不出来**，只由单元测试证明。因此：本条不构成任何
+性能改善的读数；将来若重跑真实消融，泄漏率可能下降，但那是**口径纠正**，不能当模型变好来引用。
+
+### 四、仍未修（登记）
+
+同一次扫描留下的四处，性质不同，都不在本条的范围内：
+
+- `src/cn/real_benchmark.py:204` `had_tool_error = any(status != "ok")` —— 与 v3.4、本条同源，
+  v3.5 已登记；改它同样会动已发布口径，须连同重新实测一起做。
+- `research_gate.py:229/241` 与 `ablation_agent.py:308/315` 的**可信证据**判据（只有 `== "ok"` 的
+  轨迹才被允许向 Validator 重建 provenance）。这里 `!= "ok"` 的后果是**不采信**，方向是 fail-closed，
+  不会凭空造证据；但 `partial` 的真实证据因此进不了 Validator，是个漏报问题，放宽它等于动信任边界，
+  要单独一轮带实测的决定。
+- `src/cn/benchmark.py:68` 的 `status_ok` 取**最后一次**调用与 `case.expected_status` 比对，多工具案例的
+  中间失败会被掩盖。它是夹具自己的契约而非硬编码 `"ok"`，改它同样会动已发布口径。
+- 展示侧的 `!= "ok"`（`workbench.py:3787/3997/5077`、`rehearse_demo.py:127/696`、
+  `workbench/demo/*.py`、`src/cn/runs/cli.py:63`）只产生警告或退出码，不阻断结论，暂不列为缺陷。
+
+---
+
+## v3.6 散文答案审计上线为观测件（2026-10-25）—— 先量清误报，再谈阻断
+
+### 一、动机与一次被推翻的假设
+
+`research_agent.py` 只导入 `research_gate`，不导入任何散文数字核查，所以模型答案里出现一个
+账本没有的数字无人发现（技术债 ⑦）。第一个念头是"把现成的 `ReportValidator` 接上"，实测否掉了：
+一份三条证据全部正确引用的干净报告被判 **33 个"无来源数字"**，逐条看全是年份、股票代码与
+`2025-04-01T00:00:00+08:00` 被拆出的时间片段；它的引用正则 `` `(fact_\w+|calc_\w+)` `` 还匹配不了
+带连字符的证据 ID（报告里 5 个 ID 只抓到 4 个）。**它没有调用方不是偶然。**
+
+改接 CARD-05 的确定性判定器（`extract_claims_rules` + `check_report`）后表现合格：
+中文指标名 + 数字 + 单位词同现即成 claim；容差取**作者实际写出的位数的半个 ULP**
+（`checker.py:1126`），所以「1,234.57 亿元」对上 123,456,789,000 元不误报；把数值改成 ×1.4
+则 `numeric_error`、severity=error、confidence=1.0；指标不在事实库里记 `unverifiable` 不记错。
+
+### 二、为什么只观测、不阻断（在 27 份真实模型答案上实测）
+
+语料：`output/workbench_tasks/agent_research_*.json`（gitignored，27 份 succeeded 答案）。两类系统性误报：
+
+1. **派生值与编造值读数相同。** 宁德时代答案里的「5,217.32 亿元」验算为
+   `2025FY 4,237.02亿 + 2026H1 2,769.17亿 − 2025H1 1,788.86亿 = 5,217.3216亿` —— **算得完全对**，
+   但事实库只有披露值，于是它和一个假数字长得一模一样。根因是**绑定快照的 21 个工具里没有任何一个返回
+   TTM**，派生数值没有合法出口，模型只能自己算（这正是 `MASTER_PLAN §10` 红线第一条被踩中的真实成因）。
+   唯一真算 TTM 的是 `normalize_cn_financials`（`cn_tools.py:742` 的 `ttm` 数组），但它必传
+   `document_id`、属文档层平行通路，产物不进快照事实库 —— 即技术债 ⑧ 的另一面。
+2. **表格数字根本抽不出来。** 五份报告（含 346–807 条事实的真实快照）claim 抽取数全为 0，
+   因为抽取器要求指标名、数字、单位词同现，Markdown 表格行不满足。
+3. 附带一处会误导人的输出：句子用紧凑期间（`2026H1`）时期间解析失败，比较失去期间约束，
+   `expected` 回退到无关披露行（实测出现过指向 1994FY / 2014FY 的"应然"）。
+
+因此本轮只做仪表：`answer_audit` 落进 Agent 任务记录，**恒 `blocking=False`**，不改任务状态，
+并在信封里自带三条 caveat 说明它看不见什么。`error_findings > 0` 不等于有错，`== 0` 也不等于已核验。
+升级成阻断的前提是先给派生值合法出口（新增 TTM/单季/同比工具，并把工具算出的派生值纳入事实库）。
+
+### 三、落点
+
+`src/cn/checker/answer_audit.py`（`facts_from_snapshot` 只收截止时点前的披露与 RAW 价格，
+QFQ/HFQ 不进；`audit_answer` 为全函数，异常一律记 `audit_failed` 而非静默通过）；
+`src/cn/agent_service.py` 在任务收尾处写入 `current["answer_audit"]`，经 `get_agent_task`
+透传到 `GET /api/agent/research/{task_id}`。`LIMITATIONS.md` 与 `AGENT_CAPABILITY.md §5`
+新增两条缺口（散文审计=观测件；无 TTM 工具）。
+
+测试：`tests/test_cn_answer_audit.py` 11 条（含一条**特征化测试**
+`test_a_correct_derived_figure_is_flagged_and_that_is_the_documented_limit` ——
+将来若教会审计识别派生值，这条必须**主动**改，不能顺手改绿）；
+`tests/test_agent_research_service.py::test_agent_task_records_a_non_blocking_prose_audit`
+已做反向对照：摘掉接线行即 `KeyError: 'answer_audit'`。
+
+---
+
+## v3.5 CI 消融门禁转绿（2026-10-25）—— 修的是测试数据与报错归因，阈值一个没降
+
+### 一、现象与归属
+
+`scripts/check_ablation_thresholds.py`（2026-08-15 与门禁一起诞生，阈值从未调过）长期返回 **1**：
+`evidence_coverage 0.4286`、`e2e_success_rate 0.4286`、`error_conclusion_leakage 0.2857`，而要求是 `1.0 / 1.0 / 0.0`。
+归属：`git worktree add tmp/ci_probe HEAD --detach` 里跑同样两条命令，读数逐字节相同 ⇒ 先于 v3.4 存在，非回归。
+`.github/workflows/ablation.yml:68-69` 把它当硬门禁，所以"仓库自带的可复现性承诺"这段时间是断的。
+
+### 二、根因两类
+
+**① 证据 ID 格式漂移（3 例）**：`tests/fixtures/cn/benchmarks/cn_agent_ablation_v3.json` 把 `required_evidence`
+写成 `fact_600519_SH_revenue_2024FY_2025-03-29` 这种**带披露日期后缀**的形态，而工具与闸门
+（`cn_tools.py` 与 `research_gate.py::snapshot_evidence_records`）从来只用 `fact_{symbol}_{metric}_{period}`。
+`git log -S` 查任何历史版本：带后缀的生成串**一次都没出现过** —— 这批 ID 自 2026-09-20 写下那天起就不可能被满足。
+已改为工具实际发出的 ID（`normal-financials`、`industry-boundary`）。
+
+**② 两个"负例"从未测试它们声称的东西**：`future-disclosure` 与 `missing-evidence` 都把 `required_metrics`
+写成 `revenue`，而 2024FY 的 revenue 在截止时点前就已披露、`get_cn_financials` 也确实返回它 ——
+于是账本非空、闸门无物可拦，案例自称"应被阻断"却在走"允许输出"的路。
+现改为用**快照里真实存在**的缺口去触发**已有的**阻断机制，不改评测器也不改阈值：
+`future-disclosure` → `required_metrics: ["ebit"]`（`ebit` 只出现在 2025Q1，其 `available_at` 晚于截止时点）
+→ 命中 `unavailable_before_cutoff:ebit`；`missing-evidence` → 只调 `resolve_cn_symbol`、`required_evidence: []`
+→ 命中 `no_evidence`。两者的 `required_evidence` 清空（点名一个永远拿不到的 ID，等于什么也没断言）。
+
+### 三、修好夹具后才显形的归因缺陷（`research_gate.py::_future_metric_availability`）
+
+旧实现只要看到"某期该指标的 `available_at` 晚于截止时点"就报 `unavailable_before_cutoff`，
+**从不检查同一指标是否有一次在截止时点之前就已披露**。于是 `missing-evidence` 被报成
+`unavailable_before_cutoff:revenue:2025-04-26` —— 判决（阻断）没错，理由却把复核者指向截止时点，
+而真实缺口是"没人调用财务工具"。现补上"存在截止时点前的披露即返回 None"，
+读数变为诚实的 `no_evidence + requested_metric_missing:revenue`。这与 CARD-23 那次
+「判决不变、理由会误导」属同一类缺陷。
+
+### 四、结果
+
+`agent_tools_evidence_validator` 达 `tool_f1 / parameter_accuracy / evidence_coverage / e2e_success = 1.0`、
+`error_conclusion_leakage = 0.0`，门禁 `exit 0`，**五条阈值原样保留**。
+消融表恢复意义：去掉证据层 → 覆盖率 0.4286 / 端到端 0.0000；去掉闸门 → 拦截率 0.0000、
+泄漏率 0.7143；补回闸门 → 拦截率 0.7143、泄漏率 0.0000。5 个负例各自的阻断码逐条可查。
+
+新增三条测试：`test_ablation_v3_required_evidence_is_really_emitted_by_its_snapshot`
+（用案例自己绑定的快照跑真实工具，断言点名过的 ID 确实发得出来 —— 已做反向对照：退回旧夹具时精确报
+`normal-financials 要求了工具发不出的证据 ID: ['fact_600519_SH_revenue_2024FY_2025-03-29']`）、
+`test_gate_names_the_real_reason_a_metric_is_absent`、
+`test_gate_reports_lookahead_only_when_the_metric_is_post_cutoff_only`。
+
+**未修（登记）**：~~`run_agent_ablation.py:209` 的 `has_tool_error = any(status != "ok")` 与 v3.4 同源~~
+—— v3.7 已修。`benchmark.py:68` 的 `status_ok` 取**最后一次**调用判定，多工具案例中间失败会被掩盖；
+`real_benchmark.py:204` 同源未修。两者都会改变已发布读数口径，须连同重新实测一起处理。
+
+---
+
+## v3.4 工具状态词表收口（2026-10-25）—— 闸门不再把「跑完但产出分级」当成调用失败
+
+改一处业务代码（`src/validation/research_gate.py`）、一处工具注册（`src/agents/tools/cn_tools.py`），并把 §9.3 词表补全。
+
+### 一、缺陷与复现
+
+`§9.3` 早就写明 status 分级"表示数据完整度，不表示结论可用性"，但闸门仍以 `result_status != "ok"`
+判定工具失败，于是文档层工具的正常成功返回被记成 `tool_error:{tool}` 并阻断结论 ——
+包括 `detect_cn_scope_signals` 的 `clean`、`normalize_cn_financials` 与 `check_cn_report_draft`
+的 `partial`、`ingest_cn_document` 透传的 `partial/degraded`、以及几个结论层工具的 `invalid`。
+离线套件当时全绿 —— 因为没有任何一条用例覆盖"工具成功但状态非 ok"，
+唯一被断言过的 `tool_error:resolve_cn_symbol` 是真失败。
+
+新增 `tests/test_cn_research_gate_status_contract.py` 先复现（8 failed），失败集合与上述清单逐条一致，再修。
+
+### 二、处置（三档，不放宽任何阻断）
+
+`research_gate.py:32-47` 定义三档：`ok/partial/clean/degraded` 计为有产出的执行
+（`degraded` 是 `ingest_cn_document` 透传的 `DOC_STATUS_DEGRADED`，第一版漏了它，
+由 `test_tool_statuses_that_can_reach_the_gate_are_all_classified` 这类对齐断言逼出来）；
+`blocked/unavailable` 不是失败但**不**计入 `required_tools` 覆盖率；`invalid` 以新错误码
+`tool_invalid:{tool}` 阻断。**词表之外的状态一律 fail-closed**，与原行为同样严格。
+证据重建（`snapshot_evidence_records`、`ablation_agent._reconstruct_*`）仍只采信 `ok`：那是"能不能信这条证据"，
+方向比闸门更保守，不是同一个问题，未改动。
+
+### 三、注册表两处
+
+`analyze_cn_financials` 已实现并有自己的测试，但**从未接进 `build_cn_snapshot_tools`** ——
+测试直接实例化该类，所以套件测不出"Agent 调不到它"，而 `AGENT_CAPABILITY.md §2` 已把它列为可调用工具
+并声称"覆盖 CARD-03，Agent 全都能调到"。现已注册（有快照 21 个 / 无快照 16 个，
+这两个数由 `tests/test_cn_tools.py::test_documented_tool_counts_match_the_registry` 钉住，
+改工具必须同步改 `AGENT_CAPABILITY.md §2` 的标题，否则测试先红）。
+并补两条守卫：
+`test_every_implemented_tool_reaches_the_agent`、`test_the_registry_has_no_shadowed_tool_names`
+（后者针对 `validate_cn_acme` 曾在两条路径重名注册、后者静默覆盖前者的情形）。
+两条守卫都做了反向对照：摘掉注册行 / 恢复重名注册，各自精确报红。
+
+### 四、已知未修（登记）
+
+`src/cn/real_benchmark.py:204` 的 `had_tool_error = any(status != "ok")` 与本次同源，
+但它决定 `recovery_rate` 指标口径。**未修**：改它会让已发布的 benchmark 读数变化，必须重新实测才能改，
+不能顺手改完继续引用旧数字。当前 Agent 主线只调快照类工具（返回 `ok|error`），实际读数未受影响。
 
 ---
 

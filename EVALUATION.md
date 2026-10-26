@@ -23,6 +23,11 @@
 
 固定指标包括 tool F1、参数正确率、证据覆盖率、端到端成功率、Validator 拦截率、错误结论泄漏、延迟与成本。每个指标都由固定案例和明确分母计算。
 
+「错误结论泄漏」的判据是 `src/cn/ablation_agent.py::is_error_conclusion_leakage`：已知负例，或轨迹里出现过
+闸门 `USABLE_STATUSES`（`ok/partial/clean/degraded`）补集状态的调用，只要答案不是「明确拒绝 + 闸门确实拒绝」
+就记为泄漏。完整度分级不算事故（v3.7）；`error/invalid/blocked/unavailable` 与任何未登记状态仍算，未登记状态
+一律 fail-closed。
+
 ## 离线机制验证
 
 ~~~powershell

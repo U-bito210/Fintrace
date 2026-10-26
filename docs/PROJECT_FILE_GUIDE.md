@@ -167,7 +167,7 @@ FinTrace-CN/
 | `run_artefacts.py` | **CARD-12 §4** run 目录里「各模块产物」的产出器（7 件：`report.md`/`report.json`/`claims.json`/`evidence.json`/`calculations.json`/`validation.json`/`financials.xlsx`）。由 `demo_service.record_demo_run()` 在 run 结束后落盘，`export_pack_view()` 只负责收集。**不是第二个序列化器**：载荷全部取自 `analysis.to_dict()` / 图谱 / 账本。 |
 | `ablation_v2.py` | **CARD-11 §7b** 消融测量层（"without vs with"的真实数字）。`build_ablation_table()` 只消费数字，本模块负责**算出来**；四条诚信纪律写在模块 docstring 里（语料只声明 ground truth、实验组是完整流水线、误报与 recall 同报、只统计 defect-oriented 信号）。 |
 | `document_service.py` | 文档只读服务（工作台"文档智能"页 + API）。 |
-| `ablation_agent.py` | 四变体消融用的可配置 Agent。 |
+| `ablation_agent.py` | 四变体消融用的可配置 Agent；「错误结论泄漏」的判定规则 `is_error_conclusion_leakage` 也住这里，与闸门共用 `research_gate.USABLE_STATUSES`，脚本侧只调用不重写。 |
 | `errors.py` | Provider 层的类型化异常。 |
 
 ### 6.2 `src/cn/providers/` — 数据 Provider（8 文件 / 891 行）
@@ -217,7 +217,7 @@ FinTrace-CN/
 | 文件 | 职责 |
 |---|---|
 | `base.py` | 异步工具框架。 |
-| `cn_tools.py` | **2451 行的 A 股工具实现**，全部离线优先、基于版本化快照，返回 `status: ok\|error` 结构化信封。**这是 Agent 与领域层之间唯一的正式契约面。** |
+| `cn_tools.py` | **A 股工具实现**，全部离线优先、基于版本化快照，返回结构化信封：调用失败用 `status: error`，成功路径按产出完整度分级（`ok\|partial\|blocked`，文档层另有 `clean\|degraded\|unavailable\|invalid`），词表与闸门的三档对应关系见 `MASTER_PLAN.md` §9.3 与 `research_gate.py:32-47`。**这是 Agent 与领域层之间唯一的正式契约面。** 工具总数以 `tests/test_cn_tools.py` 的计数断言为准（该数同时写进 `AGENT_CAPABILITY.md §2` 标题）。|
 | `__init__.py` | 注册表导出。 |
 
 ### 6.8 `src/validation/` — 确定性校验器（15 文件 / 3,868 行）

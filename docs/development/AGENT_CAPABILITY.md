@@ -25,7 +25,7 @@ Validator 会阻断结论。这既避免把问候误报成失败，也避免把�
 
 ---
 
-## 2. 它能调用什么（20 个工具）
+## 2. 它能调用什么（21 个工具）
 
 出处：`src/agents/tools/cn_tools.py`（2451 行）
 
@@ -57,7 +57,8 @@ Validator 会阻断结论。这既避免把问候误报成失败，也避免把�
 
 | 错误码 | 含义 |
 |---|---|
-| `tool_error:{tool_name}` | 有工具调用没成功 |
+| `tool_error:{tool_name}` | 工具**调用失败**（`status=error`），或返回了 §9.3 词表之外的状态 |
+| `tool_invalid:{tool_name}` | 工具跑完了，但它自带的 validator 判定该对象不成立 —— 负面判定不是崩溃，照样阻断 |
 | `no_evidence` | 要求证据，但账本里 0 条 |
 | `invalid_research_as_of:{...}` | 研究时点不是合法时间戳 |
 | `availability_unknown:{evidence_id}` | 证据没有披露时点 |
@@ -68,9 +69,19 @@ Validator 会阻断结论。这既避免把问候误报成失败，也避免把�
 | `industry_classification_conflict:{declared}:{canonical}` | 快照声明与申万映射矛盾 |
 | `industry_valuation_inapplicable:{entity_type}:{method}` | 金融机构不给 PS / EV-EBITDA |
 
+**产出分级 ≠ 调用失败（§9.3 词表的落地）**
+
+工具成功返回后还带完整度分级：`ok` / `partial` / `blocked`，以及文档层工具的
+`clean`（跑完了、确实没信号）、`degraded`（`available_at` 系推断，仅供参考）、
+`unavailable`（无从下手）、`invalid`（自带 validator 判不成立）。
+**分级只说明产出了多少，不说明结论能不能要** —— 后者仍由 Validator 决定。所以闸门按三档处理
+（`research_gate.py:32-47`）：`ok/partial/clean/degraded` 算"执行且有产出"；`blocked/unavailable`
+不算调用失败，但**不能**顶替 `required_tools` 的覆盖率（否则一条什么都没算出来的运行就满足了覆盖要求）；
+`invalid` 阻断，只是不再冒充 `tool_error`。词表外的状态一律 fail-closed。
+
 **一条关键设计（值得单独讲）：证据准入是「双重确认」**
 
-`snapshot_evidence_records()`（`research_gate.py:168`）要求一个证据 ID
+`snapshot_evidence_records()`（`research_gate.py:199`）要求一个证据 ID
 **同时**满足两个条件才采信：
 
 1. 出现在 Agent 自己的 state（facts / calculations）里；
@@ -106,6 +117,8 @@ agent_started → llm_call_started → llm_call_completed
 | 3 | 步数上限 6 | 约束 | 复杂多跳问题可能不够用 |
 | 4 | ~~`src/agents/` 与 `src/cn/` 职责错位~~ | **已补** | 实测是双向依赖、有理由的分层；已在 `src/agents/README.md` 加指路说明 |
 | 5 | ~~边界未成文~~ | **已补** | 本文 + `LIMITATIONS.md` 回链 |
+| 6 | 散文答案里的数字**不参与判决** | **已上线观测（2026-10-25）** | `src/cn/checker/answer_audit.py`，落进任务字段 `answer_audit`，`blocking=False`。判错复用 CARD-05 确定性规则（模型零参与、按所写位数的半个 ULP 容忍四舍五入），但**分不清「正确的派生值」与「编造值」**：实测宁德时代答案里的「5,217.32 亿元」= 2025FY + 2026H1 − 2025H1 = 521,732,161,000 元，算得完全对，仍被报 `numeric_error`；且 Markdown 表格行内的数字抽取数为 0。所以它的读数只能当仪表，不能当结论 |
+| 7 | **绑定快照的 21 个工具里没有返回 TTM／单季／同比的工具** | 缺口 | 派生数值没有合法出口，模型只能在散文里做算术 —— 这才是 `MASTER_PLAN §10` 红线第一条（不用 LLM 做可由 Python 精确计算的算术）被踩中的真实成因。唯一算 TTM 的是 `normalize_cn_financials`，但它必传 `document_id`（要先 `ingest_cn_document`），产物也不进快照事实库，即技术债 ⑧ 的另一面。补上快照侧的派生工具，第 6 条才可能升级为阻断 |
 
 ---
 
