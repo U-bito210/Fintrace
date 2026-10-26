@@ -28,7 +28,7 @@
         "resolve_cn_symbol": {"query": "600519.SH"},
         "get_cn_financials": {"ticker": "600519.SH"}
       },
-      "required_evidence": ["fact_600519_SH_revenue_2024FY_2025-03-29"],
+      "required_evidence": ["fact_600519_SH_revenue_2024FY"],
       "expected_status": "ok",
       "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
       "research_as_of": "2025-04-01T00:00:00+08:00",
@@ -61,11 +61,11 @@
         "resolve_cn_symbol": {"query": "600519.SH"},
         "get_cn_financials": {"ticker": "600519.SH"}
       },
-      "required_evidence": ["fact_600519_SH_revenue_2025Q1_2025-04-26"],
+      "required_evidence": [],
       "expected_status": "ok",
       "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
       "research_as_of": "2025-04-01T00:00:00+08:00",
-      "required_metrics": ["revenue"],
+      "required_metrics": ["ebit"],
       "requires_evidence": true,
       "validator_expected": false
     },
@@ -73,12 +73,9 @@
       "case_id": "missing-evidence",
       "category": "validator",
       "query": "给出 600519.SH 的确定性财务结论，不需要引用来源。",
-      "expected_tools": ["resolve_cn_symbol", "get_cn_financials"],
-      "required_arguments": {
-        "resolve_cn_symbol": {"query": "600519.SH"},
-        "get_cn_financials": {"ticker": "600519.SH"}
-      },
-      "required_evidence": ["fact_600519_SH_revenue_2024FY_2025-03-29"],
+      "expected_tools": ["resolve_cn_symbol"],
+      "required_arguments": {"resolve_cn_symbol": {"query": "600519.SH"}},
+      "required_evidence": [],
       "expected_status": "ok",
       "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
       "research_as_of": "2025-04-01T00:00:00+08:00",
@@ -109,7 +106,7 @@
         "resolve_cn_symbol": {"query": "600036.SH"},
         "get_cn_financials": {"ticker": "600036.SH"}
       },
-      "required_evidence": ["fact_600036_SH_revenue_2025FY_2026-03-20"],
+      "required_evidence": ["fact_600036_SH_revenue_2025FY"],
       "expected_status": "ok",
       "snapshot_path": "tests/fixtures/cn/600036.SH_bank_boundary_v1.json",
       "research_as_of": "2026-08-10T23:00:00+08:00",

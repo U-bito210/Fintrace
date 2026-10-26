@@ -1,7 +1,10 @@
 import asyncio
+import inspect
 import json
 from pathlib import Path
 
+from src.agents.tools import cn_tools
+from src.agents.tools.base import Tool
 from src.agents.tools.cn_tools import build_cn_snapshot_tools
 
 
@@ -42,3 +45,52 @@ def test_peer_valuation_rejects_array_target_with_a_tool_error_envelope():
 
     assert result["status"] == "error"
     assert "must be JSON objects" in result["error"]
+
+
+def _concrete_tool_classes():
+    return [
+        cls for _, cls in inspect.getmembers(cn_tools, inspect.isclass)
+        if issubclass(cls, Tool) and cls is not Tool
+        and cls.__module__ == cn_tools.__name__ and cls.name
+    ]
+
+
+def test_every_implemented_tool_reaches_the_agent():
+    """An implemented tool the Agent cannot call is worse than an unimplemented one.
+
+    Class-level tests can instantiate a tool directly and stay green while the
+    registry never offers it to the model, so nothing else proves reachability.
+    """
+    registered = {tool.name for tool in build_cn_snapshot_tools(FIXTURE)}
+
+    unreachable = sorted(cls.name for cls in _concrete_tool_classes() if cls.name not in registered)
+
+    assert not unreachable, f"已实现但未接进 build_cn_snapshot_tools: {unreachable}"
+
+
+def test_the_registry_has_no_shadowed_tool_names():
+    """Registering the same name twice silently discards the first instance."""
+    for path in (FIXTURE, Path("does-not-exist.json")):
+        names = [tool.name for tool in build_cn_snapshot_tools(path)]
+
+        duplicated = sorted({name for name in names if names.count(name) > 1})
+        assert not duplicated, f"{path} 路径重复注册: {duplicated}"
+
+
+def test_snapshot_free_path_stays_a_subset_of_the_snapshot_path():
+    without = {tool.name for tool in build_cn_snapshot_tools(Path("does-not-exist.json"))}
+    with_snapshot = {tool.name for tool in build_cn_snapshot_tools(FIXTURE)}
+
+    assert without <= with_snapshot
+
+
+#: AGENT_CAPABILITY.md §2 documents these counts; adding or removing a tool must
+#: update that heading in the same change rather than let the doc drift.
+DOCUMENTED_TOOL_COUNTS = {"with_snapshot": 21, "without_snapshot": 16}
+
+
+def test_documented_tool_counts_match_the_registry():
+    assert len(build_cn_snapshot_tools(FIXTURE)) == DOCUMENTED_TOOL_COUNTS["with_snapshot"]
+    assert len(
+        build_cn_snapshot_tools(Path("does-not-exist.json"))
+    ) == DOCUMENTED_TOOL_COUNTS["without_snapshot"]

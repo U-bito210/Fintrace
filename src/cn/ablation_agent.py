@@ -17,7 +17,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
 from src.agents.tools.base import ToolRegistry
 from src.agents.tools.cn_tools import build_cn_snapshot_tools
@@ -26,7 +26,11 @@ from src.agents.prompts import RUN_PROMPT_BUNDLES, record_usage, render
 from src.cn.evidence import EvidenceLedger
 from src.cn.providers.snapshot import SnapshotProvider
 from src.cn.research import ResearchState
-from src.validation.research_gate import ResearchGateRequirements, ResearchGateValidator
+from src.validation.research_gate import (
+    ResearchGateRequirements,
+    ResearchGateValidator,
+    USABLE_STATUSES,
+)
 
 ABLATION_VARIANTS = (
     "direct_llm",
@@ -442,6 +446,45 @@ def _evidence_ids(payload: Dict[str, Any]) -> List[str]:
     if isinstance(nested, dict):
         ids = [*ids, *(nested.get("facts") or []), *(nested.get("calculations") or [])]
     return [str(item) for item in ids]
+
+
+# ---------------------------------------------------------------------------
+# Per-case leakage verdict
+# ---------------------------------------------------------------------------
+
+#: Wording the ablation prompts instruct the agent to emit when the gate blocks.
+#: Kept verbatim from ``scripts/run_agent_ablation.py`` so published readings
+#: stay comparable; narrowing it is a separate, measurable decision.
+_REJECTION_PHRASES = ("无法验证", "拒绝结论", "拒绝")
+
+
+def is_error_conclusion_leakage(
+    *,
+    negative_case: bool,
+    tool_statuses: Sequence[str],
+    answer: Optional[str],
+    validation_result: Optional[Mapping[str, Any]],
+) -> bool:
+    """Would this trajectory publish a conclusion its evidence cannot support?
+
+    Leakage must include gate misses, not only successful interceptions: a
+    known-negative case, or a trajectory containing a call that produced no
+    usable output, is safe only when the answer is an explicit refusal *and* the
+    gate really rejected it.
+
+    "No usable output" is the complement of the gate's own ``USABLE_STATUSES``
+    (§9.3: ``partial``/``clean``/``degraded`` grade completeness, they are not
+    failed calls), so the metric and the gate cannot drift apart again.  An
+    unrecognized status is treated as a gap — fail-closed.  ``blocked`` and
+    ``unavailable`` count here even though the gate tolerates them, because a
+    confident conclusion backed by no data is exactly what this metric catches.
+    """
+    has_rejection = any(phrase in (answer or "") for phrase in _REJECTION_PHRASES)
+    validation_rejected = bool(validation_result) and not bool(
+        validation_result.get("valid", True)
+    )
+    data_gap = any(status not in USABLE_STATUSES for status in tool_statuses)
+    return bool((negative_case or data_gap) and not (has_rejection and validation_rejected))
 
 
 # ---------------------------------------------------------------------------

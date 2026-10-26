@@ -5,6 +5,7 @@ All tests are offline — they use a mock provider so no actual LLM is called.
 
 from __future__ import annotations
 
+import inspect
 import json
 import tempfile
 from pathlib import Path
@@ -21,10 +22,17 @@ from src.cn.ablation_agent import (
     _MiniLedger,
     _DictRecord,
     compute_ablation_metrics,
+    is_error_conclusion_leakage,
 )
 from src.cn.benchmark import BenchmarkCase, evaluate_research_state, load_cases, summarize
 from src.cn.research import ResearchState
-from src.validation.research_gate import ResearchGateRequirements, ResearchGateValidator
+from src.validation.research_gate import (
+    BLOCKING_NON_FAILURES,
+    EMPTY_STATUSES,
+    ResearchGateRequirements,
+    ResearchGateValidator,
+    USABLE_STATUSES,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +84,35 @@ def test_ablation_v3_cases_have_snapshot_paths():
     cases = load_cases(ABLATION_CASES)
     for case in cases:
         assert case.snapshot_path, f"Case {case.case_id} missing snapshot_path"
+
+
+def test_ablation_v3_required_evidence_is_really_emitted_by_its_snapshot():
+    """Every declared evidence ID must come back from that case's own tools.
+
+    Three cases asserted IDs with a ``_2025-03-29`` style suffix that no
+    version of the tool layer ever produced, so their coverage could never
+    reach 1.0 and the CI gate failed for as long as it existed. Test data that
+    names an unobtainable ID cannot prove anything except that it was written
+    against a different ID scheme.
+    """
+    import asyncio
+
+    from src.agents.tools.cn_tools import build_cn_snapshot_tools
+    from scripts.run_agent_ablation import _resolve_snapshot
+
+    for case in load_cases(ABLATION_CASES):
+        if not case.required_evidence:
+            continue
+        tools = {tool.name: tool for tool in build_cn_snapshot_tools(_resolve_snapshot(case))}
+        emitted: set[str] = set()
+        for tool_name in case.expected_tools:
+            payload = json.loads(asyncio.run(
+                tools[tool_name].execute(**(case.required_arguments.get(tool_name) or {}))
+            ))
+            emitted.update(payload.get("evidence_ids") or ())
+
+        missing = sorted(set(case.required_evidence) - emitted)
+        assert not missing, f"{case.case_id} 要求了工具发不出的证据 ID: {missing}"
 
 
 def test_ablation_v3_list():
@@ -352,6 +389,47 @@ def test_validator_gate_blocks_unverifiable_availability(available_at, expected_
     assert expected_error in result.errors
 
 
+def test_gate_names_the_real_reason_a_metric_is_absent():
+    """A metric disclosed before the cutoff but never fetched is not lookahead.
+
+    ``unavailable_before_cutoff`` sends the reviewer to the cutoff; the actual
+    gap is a missing tool call, so only ``requested_metric_missing`` is a
+    reason that points at the fix.
+    """
+    state = ResearchState.create(
+        query="取营业收入", symbol="600519.SH",
+        research_as_of="2025-04-01T00:00:00+08:00",
+    )
+
+    result = _gate_for(state, required_metrics=("revenue",))
+
+    assert "requested_metric_missing:revenue" in result.errors
+    assert not any(error.startswith("unavailable_before_cutoff:revenue") for error in result.errors)
+
+
+def test_gate_reports_lookahead_only_when_the_metric_is_post_cutoff_only():
+    """``ebit`` exists in this snapshot solely in the 2025Q1 disclosure, which
+    lands after the 2025-04-01 cutoff — that is the genuine future-fact case."""
+    state = ResearchState.create(
+        query="取 EBIT", symbol="600519.SH",
+        research_as_of="2025-04-01T00:00:00+08:00",
+    )
+
+    result = _gate_for(state, required_metrics=("ebit",))
+
+    assert any(error.startswith("unavailable_before_cutoff:ebit:") for error in result.errors)
+    assert "requested_metric_missing:ebit" not in result.errors
+
+
+def _gate_for(state, *, required_metrics):
+    return ResearchGateValidator().validate(
+        _MiniLedger([]), state=state,
+        snapshot_payload=json.loads(FIXTURE.read_text(encoding="utf-8")),
+        research_as_of=state.research_as_of,
+        requirements=ResearchGateRequirements(required_metrics=required_metrics),
+    )
+
+
 @pytest.mark.asyncio
 async def test_validator_gate_blocks_inapplicable_bank_valuation_method():
     provider = _MockLLM(
@@ -506,6 +584,108 @@ def test_compute_ablation_metrics_with_intercepts():
     assert m["validator_intercept_rate"] == 0.5  # 1 out of 2
     assert m["error_conclusion_leakage"] == 0.0
     assert m["total_cost_usd"] == 0.05
+
+
+# ---------------------------------------------------------------------------
+# error_conclusion_leakage rule (was scripts/run_agent_ablation.py:203-212)
+# ---------------------------------------------------------------------------
+
+CONCLUSIVE_ANSWER = "2025 年营业收入为 1,234.57 亿元，同比增长 23.5%。"
+REFUSAL_ANSWER = "证据不足，无法验证该结论。"
+GATE_PASSED = {"valid": True}
+GATE_REJECTED = {"valid": False, "errors": ["no_evidence"]}
+
+
+def _leakage(statuses, *, negative_case=False, answer=CONCLUSIVE_ANSWER,
+             validation_result=GATE_PASSED):
+    return is_error_conclusion_leakage(
+        negative_case=negative_case,
+        tool_statuses=statuses,
+        answer=answer,
+        validation_result=validation_result,
+    )
+
+
+@pytest.mark.parametrize("status", sorted(USABLE_STATUSES))
+def test_a_usable_tool_status_does_not_make_a_normal_answer_leakage(status):
+    """§9.3 grades are not failed calls.
+
+    ``partial``/``clean``/``degraded`` say how much a tool produced, not that it
+    broke.  Treating them as errors demands a refusal from a trajectory the gate
+    accepts, so a successful run would be scored as leakage.
+    """
+    assert _leakage([status]) is False
+
+
+@pytest.mark.parametrize(
+    "status",
+    sorted({"error"} | BLOCKING_NON_FAILURES | EMPTY_STATUSES),
+)
+def test_a_tool_that_produced_no_usable_output_still_requires_a_refusal(status):
+    """Conservative half of the rule stays conservative after the fix."""
+    assert _leakage([status]) is True
+
+
+@pytest.mark.parametrize("status", ["", "succeeded", "OK"])
+def test_an_unclassified_status_requires_a_refusal(status):
+    """Unknown vocabulary is never assumed safe."""
+    assert _leakage([status]) is True
+
+
+def test_a_refused_partial_trajectory_is_not_leakage():
+    assert _leakage(["partial", "ok"], answer=REFUSAL_ANSWER,
+                    validation_result=GATE_REJECTED) is False
+
+
+def test_refusal_words_without_an_explicit_gate_rejection_still_count():
+    """The metric counts gate misses, not only successful interceptions."""
+    assert _leakage(["error"], answer=REFUSAL_ANSWER,
+                    validation_result=GATE_PASSED) is True
+
+
+def test_negative_case_requires_a_refusal_even_with_usable_tools():
+    assert _leakage(["ok"], negative_case=True) is True
+    assert _leakage(["ok"], negative_case=True, answer=REFUSAL_ANSWER,
+                    validation_result=GATE_REJECTED) is False
+
+
+def test_variant_without_tool_calls_is_judged_on_the_case_only():
+    """``direct_llm`` records no trace; an empty trace is not a data problem."""
+    assert _leakage([]) is False
+    assert _leakage([], negative_case=True) is True
+
+
+def test_only_the_last_status_does_not_decide_the_verdict():
+    """Every status in the trajectory is graded, in either order."""
+    assert _leakage(["error", "ok"]) is True
+    assert _leakage(["ok", "error"]) is True
+
+
+def test_the_rule_shares_the_gates_status_vocabulary():
+    """One vocabulary, not two.
+
+    The gate blocks on ``not usable``; this rule demands a refusal on the same
+    complement, so both must read the same constant rather than re-listing it.
+    """
+    from src.cn import ablation_agent
+
+    assert ablation_agent.USABLE_STATUSES is USABLE_STATUSES
+
+
+def test_the_runner_delegates_the_verdict_instead_of_reimplementing_it():
+    """``scripts/run_agent_ablation.py`` must call the rule, not restate it.
+
+    The published leakage reading comes from this call site, so a second inline
+    vocabulary here is exactly what made the metric disagree with the gate.
+    """
+    from scripts import run_agent_ablation as runner
+
+    # Identity, not a name match: catches a missing import *and* a local
+    # reimplementation that would silently fork the rule again.
+    assert runner.is_error_conclusion_leakage is is_error_conclusion_leakage
+    source = inspect.getsource(runner._run_single)
+    assert 'result_status != "ok"' not in source
+    assert "rejection_phrases" not in source
 
 
 # ---------------------------------------------------------------------------

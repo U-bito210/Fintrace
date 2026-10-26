@@ -29,6 +29,24 @@ class ResearchGateRequirements:
     required_tools: tuple[str, ...] = ()
 
 
+#: §9.3 tool status vocabulary. These statuses grade how much a tool produced;
+#: none of them is a failed call, so none may be reported as ``tool_error``.
+#: ``clean`` is the scope detector's honest "ran fully, located no signal"
+#: (cn_tools.py:934) and carries usable output, unlike the empty statuses below.
+#: ``degraded`` is ``ingest_cn_document`` passing through ``DOC_STATUS_DEGRADED``
+#: (documents/models.py:56 — available_at inferred, "仅供参考"), a completeness
+#: grade like ``partial``, not a failed call.
+USABLE_STATUSES = frozenset({"ok", "partial", "clean", "degraded"})
+
+#: The call succeeded but produced nothing analysable, so it cannot satisfy a
+#: coverage requirement even though it is not an execution failure.
+EMPTY_STATUSES = frozenset({"blocked", "unavailable"})
+
+#: A tool whose own validator returned a substantive negative verdict is not a
+#: crash and must still block the conclusion.
+BLOCKING_NON_FAILURES = frozenset({"invalid"})
+
+
 class ResearchGateValidator:
     """Block conclusions when execution, evidence, or applicability is invalid."""
 
@@ -49,14 +67,20 @@ class ResearchGateValidator:
         errors = list(base.errors)
 
         for trace in state.tool_trace:
-            if trace.result_status != "ok":
+            status = trace.result_status
+            if status in USABLE_STATUSES or status in EMPTY_STATUSES:
+                continue
+            if status in BLOCKING_NON_FAILURES:
+                errors.append(f"tool_invalid:{trace.tool_name}")
+            else:
                 errors.append(f"tool_error:{trace.tool_name}")
 
         if requirements.requires_evidence and not records:
             errors.append("no_evidence")
 
         successful_tools = {
-            trace.tool_name for trace in state.tool_trace if trace.result_status == "ok"
+            trace.tool_name for trace in state.tool_trace
+            if trace.result_status in USABLE_STATUSES
         }
         for tool_name in requirements.required_tools:
             if tool_name not in successful_tools:
@@ -113,14 +137,28 @@ class ResearchGateValidator:
     def _future_metric_availability(
         snapshot_payload: Mapping[str, Any], *, metric: str, research_as_of: str,
     ) -> Optional[str]:
+        """Return the earliest date a metric becomes disclosable, if only after
+        the cutoff.
+
+        A later disclosure does not make the metric lookahead-only: when some
+        statement already disclosed it at or before ``research_as_of``, the
+        honest reason for its absence from the ledger is that no tool fetched
+        it (``requested_metric_missing``), not that it was unpublished.
+        Reporting the wrong reason would point a reviewer at the cutoff
+        instead of at the missing tool call.
+        """
         future_dates = []
         for statement in snapshot_payload.get("data", {}).get("statements", []):
             values = statement.get("values") or {}
             if values.get(metric) is None:
                 continue
             available_at = statement.get("available_at")
-            if available_at and _is_after(str(available_at), research_as_of):
+            if not available_at:
+                continue
+            if _is_after(str(available_at), research_as_of):
                 future_dates.append(str(available_at))
+            else:
+                return None
         return min(future_dates) if future_dates else None
 
     @staticmethod

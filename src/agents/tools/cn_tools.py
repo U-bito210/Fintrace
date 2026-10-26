@@ -525,6 +525,7 @@ def build_cn_snapshot_tools(snapshot_path: Optional[Path | str] = None) -> List[
     document_tools: List[Tool] = [
         IngestCnDocumentTool(registry),
         NormalizeCnFinancialsTool(registry),
+        AnalyzeCnFinancialsTool(registry),
         DetectCnScopeSignalsTool(registry),
         CheckCnReportDraftTool(registry),
         SearchCnCorpusTool(registry),
@@ -533,19 +534,18 @@ def build_cn_snapshot_tools(snapshot_path: Optional[Path | str] = None) -> List[
         DeactivateCnEvidenceTool(registry),
         GenerateCnInvestmentMemoTool(registry),
         ResolveCnSourceConflictsTool(registry),
-        ValidateCnAcmeTool(registry),
         VerifyCnClaimTool(registry),
         AnalyzeCnThesisFragilityTool(registry),
         RevalidateCnClaimsTool(registry),
     ]
     if not path.exists():
-        return [ResolveCnSymbolTool(), *document_tools]
+        return [ResolveCnSymbolTool(), *document_tools, ValidateCnAcmeTool(registry)]
     snapshot = SnapshotProvider(path)
     return [
         ResolveCnSymbolTool(snapshot), GetCnPricesTool(snapshot), GetCnFinancialsTool(snapshot),
         CreateCnResearchPlanTool(), GenerateCnResearchReportTool(snapshot), ValueWithPeersTool(),
-        ValidateCnAcmeTool(registry, snapshot),
-        *document_tools,
+        # Kept out of document_tools: only the snapshot variant can run family F5.
+        *document_tools, ValidateCnAcmeTool(registry, snapshot),
     ]
 
 

@@ -36,6 +36,7 @@ from src.cn.ablation_agent import (
     ABLATION_VARIANTS,
     AblationAgent,
     compute_ablation_metrics,
+    is_error_conclusion_leakage,
 )
 from src.cn.benchmark import (
     METRIC_KEYS,
@@ -197,18 +198,14 @@ async def _run_single(
     result["validator_intercepted"] = agent.validator_intercepted
     result["validator_errors"] = agent.validator_errors
 
-    # Leakage must include gate misses, not only successful interceptions.  A
-    # known-negative case or a tool-error trajectory is safe only when the
-    # final state is explicitly invalid and the answer is a rejection.
-    rejection_phrases = ["无法验证", "拒绝结论", "拒绝"]
-    has_rejection = any(phrase in (agent.answer or "") for phrase in rejection_phrases)
-    validation_rejected = bool(state.validation_result) and not bool(
-        state.validation_result.get("valid", True)
-    )
-    negative_case = case.validator_expected is False
-    has_tool_error = any(trace.result_status != "ok" for trace in state.tool_trace)
-    result["error_conclusion_leakage"] = bool(
-        (negative_case or has_tool_error) and not (has_rejection and validation_rejected)
+    # Leakage must include gate misses, not only successful interceptions.  The
+    # verdict lives in src/cn/ablation_agent.py so this published reading and its
+    # offline tests run one rule against one tool status vocabulary.
+    result["error_conclusion_leakage"] = is_error_conclusion_leakage(
+        negative_case=case.validator_expected is False,
+        tool_statuses=[trace.result_status for trace in state.tool_trace],
+        answer=agent.answer,
+        validation_result=state.validation_result,
     )
 
     print(f"  done ({latency:.1f}s, ${agent.total_cost:.6f})")
