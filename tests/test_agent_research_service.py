@@ -7,6 +7,7 @@ Snapshot and task directories are isolated to a temp dir per test.
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import tempfile
 from pathlib import Path
@@ -147,6 +148,41 @@ def test_valuation_request_requires_total_shares_evidence(isolated):
     # Browser-safe view must not leak server-local paths.
     for secret_key in ("report_path", "metadata_path", "snapshot_path", "probe_dir"):
         assert secret_key not in public
+
+
+def test_agent_task_records_a_non_blocking_prose_audit(isolated, monkeypatch):
+    """The answer audit is instrumentation, and it may not move the verdict."""
+    from src.cn.research import ResearchState
+
+    task = agent_service.start_agent_research(_request())
+
+    class _FakeAgent:
+        model_name = MODEL
+        llm_calls = 1
+        total_cost = 0.0
+        answer = "公司2025年全年营业收入为 9,999.00 亿元。"
+
+        def __init__(self, **kwargs):
+            pass
+
+        async def run(self, query, **kwargs):
+            state = ResearchState.create(
+                query=query, symbol="600519.SH",
+                research_as_of="2025-04-30T23:00:00+08:00",
+            )
+            state.finalize_validation({"valid": True, "errors": [], "missing_evidence": []})
+            return state
+
+    monkeypatch.setattr(agent_service, "CnResearchAgent", _FakeAgent)
+    asyncio.run(agent_service._run_agent_research(task["id"]))
+
+    public = agent_service.get_agent_task(task["id"])
+
+    assert public["status"] == "succeeded", "一次成功的研究不因审计读数而改判"
+    audit = public["answer_audit"]
+    assert audit["blocking"] is False
+    assert audit["status"] == "diagnostic_only"
+    assert audit["error_findings"] >= 1, "审计没看见这个数，就等于没接线"
 
 
 def test_agent_task_only_for_agent_kind(isolated):

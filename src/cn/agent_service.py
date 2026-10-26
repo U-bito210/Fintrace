@@ -24,6 +24,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from src.cn import workbench_service
+from src.cn.checker.answer_audit import audit_answer
 from src.cn.research_agent import CnResearchAgent, infer_required_metrics, infer_required_tools
 from src.cn.symbols import normalize_cn_symbol
 from src.llms.model_registry import cost_currency, get_model_info
@@ -389,6 +390,25 @@ async def _run_agent_research(task_id: str) -> None:
     latency = time.perf_counter() - started
     validation = dict(state.validation_result or {})
     requested_cancel = bool(workbench_service.get_task(task_id).get("cancellation_requested"))
+    answer_text = agent.answer or state.report or ""
+
+    # Instrumentation, never a verdict: see answer_audit's module docstring for the
+    # measured reasons it must not gate a conclusion yet.
+    answer_audit: dict[str, Any]
+    if requested_cancel or not answer_text.strip():
+        answer_audit = {"status": "audit_skipped", "blocking": False,
+                        "reason": "cancelled_or_empty_answer"}
+    else:
+        try:
+            snapshot_payload = _resolve_snapshot_payload(task["snapshot_id"])
+        except (KeyError, OSError, ValueError) as exc:
+            snapshot_payload = {}
+            answer_audit = {"status": "audit_skipped", "blocking": False,
+                            "reason": f"snapshot_unreadable:{type(exc).__name__}"}
+        if snapshot_payload:
+            answer_audit = audit_answer(
+                answer_text, snapshot_payload=snapshot_payload, research_as_of=research_as_of,
+            )
 
     if requested_cancel:
         status, step, message = "cancelled", "task_cancelled", "Agent 已被取消。"
@@ -402,6 +422,7 @@ async def _run_agent_research(task_id: str) -> None:
         current["research_state"] = state.to_dict()
         current["answer"] = agent.answer or state.report
         current["validation"] = validation
+        current["answer_audit"] = answer_audit
         current["usage"] = {
             "llm_calls": agent.llm_calls,
             "tool_calls": len(state.tool_trace),
