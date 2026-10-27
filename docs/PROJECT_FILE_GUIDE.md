@@ -295,6 +295,7 @@ FinTrace-CN/
 | `run_agent_ablation.py` | **四变体真实 LLM 消融**（direct_llm / agent_tools / agent_tools_evidence / agent_tools_evidence_validator）。 |
 | `run_real_agent_benchmark.py` | Loop-2 真实模型基准（带成本与预算闸）。 |
 | `check_ablation_thresholds.py` | CI 里的消融产物阈值门禁。 |
+| `measure_prose_derived_phrasing.py` | 量「散文里的派生值（TTM/同比）会被判定器读成什么」，自带夹具、纯离线；决定派生值能否进 `answer_audit` 事实库的依据（见 CHANGELOG v3.10）。 |
 
 ### 验证与彩排
 | 脚本 | 用途 |

@@ -106,6 +106,48 @@ def test_a_correct_derived_figure_is_flagged_and_that_is_the_documented_limit() 
     assert result["error_findings"] >= 1, "派生值的局限若被改掉，这里应先变红"
 
 
+def test_a_ttm_sentence_is_read_as_an_as_filed_one() -> None:
+    """Measured with ``scripts/measure_prose_derived_phrasing.py``.
+
+    「2025年…TTM营业收入」 resolves to period ``2025FY`` and nothing records the TTM
+    qualifier: ``DraftClaim`` has no basis field and ``check_report`` matches on
+    (metric, period) only (the checker mentions ``period_basis`` in exactly one
+    place, checker.py:793). So the audit compares a TTM figure against the
+    as-filed annual number — which is why a correct TTM reads as an error.
+    """
+    result = _audit("公司2025年全年TTM营业收入为 2,000.00 亿元。")
+
+    numeric = [f for f in result["findings"] if f["check_type"] == "numeric_error"]
+    assert numeric, result["findings"]
+    assert "2025FY" in numeric[0]["expected"]
+
+
+def test_widening_the_fact_base_by_period_key_would_produce_a_false_pass() -> None:
+    """The guard against the obvious fix.
+
+    Adding the engine's TTM row under the same (metric, period) as a disclosure
+    makes the very same sentence pass. Here that "TTM row" is a made-up number, and
+    the audit stops saying anything about it: a false pass, strictly worse than the
+    false positive above. Any real fix has to carry the basis on the claim *and*
+    select facts by it — never widen this key.
+    """
+    import copy
+
+    polluted = copy.deepcopy(SNAPSHOT)
+    extra = dict(polluted["data"]["statements"][0])
+    extra["values"] = {"revenue": 200_000_000_000.0}
+    polluted["data"]["statements"].append(extra)
+
+    clean = _audit("公司2025年全年TTM营业收入为 2,000.00 亿元。")
+    widened = _audit("公司2025年全年TTM营业收入为 2,000.00 亿元。", polluted)
+
+    assert clean["error_findings"] >= 1
+    assert widened["fact_base_size"] == clean["fact_base_size"] + 1
+    assert [f for f in widened["findings"] if f["check_type"] == "numeric_error"] == [], (
+    "同键塞进第二个值就把错误数字放行了——这条断言失败说明事实库被放宽了，"
+    "必须先给 claim 带上期间口径再谈派生值")
+
+
 def test_figures_inside_tables_reach_no_verdict() -> None:
     """Measured on five reports (346–807 disclosures each): tables yield 0 claims,
     because the extractor needs metric, number and unit word in one sentence. The
