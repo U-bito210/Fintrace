@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.cn.evidence import EvidenceError, EvidenceLedger
-from src.cn.periods import PeriodEngineError, latest_derived_rows
+from src.cn.periods import PeriodEngineError, latest_derived_rows, latest_growth_rows
 from src.cn.providers.snapshot import SnapshotProvider
 from src.cn.peer_workflow import PeerCandidate, result_to_dict, select_peers, value_with_peers
 from src.cn.report import CnResearchReportBuilder
@@ -193,9 +193,10 @@ class GetCnFinancialsTool(_SnapshotTool):
     name = "get_cn_financials"
     description = (
         "Read A-share financial statements from the verified offline snapshot and return evidence IDs "
-        "for each key value. Set include_derived=true when you need TTM or single-quarter figures: "
-        "Python derives them from the disclosed cumulative filings and every derived value carries "
-        "its own calc_ evidence ID. Never compute TTM or a single quarter yourself."
+        "for each key value. Set include_derived=true when you need TTM, single-quarter or "
+        "year-over-year figures: Python derives them from the disclosed cumulative filings and every "
+        "derived value carries its own calc_ evidence ID. Never compute TTM, a single quarter or a "
+        "growth percentage yourself."
     )
     parameters = {
         "type": "object",
@@ -266,13 +267,20 @@ def _derive_latest_periods(statements, ledger, *, symbol: str):
     site, so it can never reach the model as a number.
     """
     rows, warnings = latest_derived_rows(statements)
-    buckets: Dict[str, Any] = {"ttm": [], "single_quarter": []}
+    buckets: Dict[str, Any] = {"ttm": [], "single_quarter": [], "growth": []}
     for key, row in rows.items():
         if row is None:
             continue
         created, row_warnings = ledger.add_derived_periods(symbol=symbol, rows=[row])
         buckets[key] = created
         warnings.extend(row_warnings)
+
+    growth_rows, growth_warnings = latest_growth_rows(statements)
+    if growth_rows:
+        created, row_warnings = ledger.add_growth_calculations(symbol=symbol, rows=growth_rows)
+        buckets["growth"] = created
+        warnings.extend(row_warnings)
+    warnings.extend(growth_warnings)
     return buckets, warnings
 
 

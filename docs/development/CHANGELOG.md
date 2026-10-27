@@ -1,6 +1,44 @@
 # CHANGELOG.md — 开发文档体系变更记录
 
-> 版本：v2.0 → v3.0 → v3.1 → v3.2 → v3.3 → v3.3.1 → v3.4 → v3.5 → v3.6 → v3.7 → v3.8 → v3.9 → **v3.10 派生值能否进审计：量过了，暂不能** ｜ 变更日期：2026-10-26
+> 版本：v2.0 → … → v3.8 → v3.9 → v3.10 → **v3.11 同比也有了出口** ｜ 变更日期：2026-10-26
+
+---
+
+## v3.11 同比不再要模型自己除（2026-10-26）
+
+### 一、接着 v3.10 的结论做
+
+v3.10 量到：`同比增长 X%` 走的是 growth 通路，审计**本来就判得动**（夹具真实同比 71.4%，编造值被正确
+报 `calculation_error`）。所以同比缺的不是事实库，而是 §10 红线要的那句话——**别让模型自己除**。
+本轮补这一块，不碰审计事实库。
+
+### 二、做法
+
+- `periods.latest_growth_rows(statements)`：取**最新一期累计报表**对**去年同期同口径**（9M 对 9M，
+  不是 9M 对 FY），产出 `YOY` 行，值为 `(本期 − 同期) / 同期` 的**小数**。
+- `EvidenceLedger.add_growth_calculations`：两跳链 —— `calc_delta_yoy_{metric}_{period}`（subtract）
+  再 `calc_yoy_{metric}_{period}`（divide，单位 `ratio`）。存小数不存百分数：账本靠重算来校验，
+  存百分数就得再乘 100，而没有任何证据记录装着 `100` 可指。`(now − before) / before` 这个写法是
+  故意的，与账本重算的形状逐位一致。
+- 工具侧并进 v3.9 已有的 `include_derived` 开关：负载多一个 `derived.growth`；描述改成
+  「TTM、单季、同比都别自己算」。
+- 闸门侧同样自己重算（`_derived_calculation_records` 里调同一个 `latest_growth_rows`），
+  采信规则不变：`ok` 轨迹返回过、且闸门自己算得出的记录才进 Validator。
+
+### 三、明确不做：TTM 对 TTM 的同比
+
+它的两个操作数是 **TTM 计算记录**而不是披露事实，`divide` 要指向一条 `calc_` 记录 —— 这层"计算喂计算"
+的管线现在没有。硬接的后果是除法指向一个本账本从没产出的 ID，重算会对着错误的数自洽通过。所以现在
+遇到就报 `growth_basis_unsupported:{basis}`，并由
+`tests/test_cn_derived_periods.py::test_ttm_over_ttm_is_declared_unsupported_rather_than_guessed` 钉住。
+
+分母为零在铸造之前就跳过并记 `growth_zero_base`；同期缺失直接不出行；没有可比期间记
+`growth_missing:yoy`。三条都是"宁缺不猜"。
+
+验证：新增 7 条离线测试（该文件 24 passed），手算核对 `(1200−700)/700 = 0.714285714…`、
+`(500−300)/300 = 0.6666…`，且 `EvidenceLedger.validate` 重算逐位吻合；工具/闸门/代理/证据/期间
+相关套件 118 passed；全量离线 **1850 passed / 0 failed / 3 deselected**；smoke 23/23；
+`--dry-run` 产物逐列不变、消融门禁 `exit 0`。
 
 ---
 

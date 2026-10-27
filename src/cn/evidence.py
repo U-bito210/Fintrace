@@ -215,6 +215,76 @@ class EvidenceLedger:
                 })
         return created, warnings
 
+    def add_growth_calculations(
+        self,
+        *,
+        symbol: str,
+        rows: Iterable[Any],
+        currency: str = "CNY",
+    ) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """Mint the two records behind a year-over-year ratio.
+
+        ``rows`` come from :func:`src.cn.periods.latest_growth_rows`; each carries
+        ``source_periods = (current, previous)`` and a fraction per metric. The chain
+        is deliberately two records deep — ``subtract`` then ``divide`` — because the
+        ledger validates a calculation by recomputing it, and ``divide`` has to point
+        at an input that exists:
+
+        * ``calc_delta_{tag}_{metric}_{period}`` — current minus previous.
+        * ``calc_{tag}_{metric}_{period}`` — that delta over the previous value, in
+          ``ratio`` units. A percent is only ever a display number, since a stored
+          percent would need a multiplication by 100 and no evidence record holds
+          ``100``.
+
+        A row whose inputs are not in the ledger is skipped with a declared reason.
+        """
+        created: List[Dict[str, Any]] = []
+        warnings: List[str] = []
+        flat = str(symbol).replace(".", "_")
+        for row in rows:
+            if row.period_basis != "YOY":
+                # Only as-filed comparisons are minted: a TTM-over-TTM ratio would
+                # have to divide by another calculation, not by a disclosed fact.
+                warnings.append(f"growth_basis_unsupported:{row.period_basis}")
+                continue
+            current_period, previous_period = row.source_periods[0], row.source_periods[1]
+            tag = "yoy"
+            for metric, fraction in row.values.items():
+                if fraction is None:
+                    continue
+                current_id = f"fact_{flat}_{metric}_{current_period}"
+                previous_id = f"fact_{flat}_{metric}_{previous_period}"
+                if current_id not in self._records or previous_id not in self._records:
+                    warnings.append(f"derived_skipped:{metric}:{row.fiscal_period}")
+                    continue
+                if not self._records[previous_id].value:
+                    warnings.append(f"growth_zero_base:{metric}:{row.fiscal_period}")
+                    continue
+                delta_id = f"calc_delta_{tag}_{metric}_{row.fiscal_period}"
+                delta = (self._records[current_id].value - self._records[previous_id].value)
+                self._ensure_derived_calculation(
+                    evidence_id=delta_id, symbol=symbol, metric=f"{metric}_{tag}_delta",
+                    value=delta, currency=currency, unit="CNY", operation="subtract",
+                    input_ids=[current_id, previous_id], fiscal_period=row.fiscal_period,
+                    period_basis=row.period_basis, warnings=warnings,
+                )
+                ratio_id = f"calc_{tag}_{metric}_{row.fiscal_period}"
+                self._ensure_derived_calculation(
+                    evidence_id=ratio_id, symbol=symbol, metric=f"{metric}_{tag}",
+                    value=float(fraction), currency=currency, unit="ratio", operation="divide",
+                    input_ids=[delta_id, previous_id], fiscal_period=row.fiscal_period,
+                    period_basis=row.period_basis, warnings=warnings,
+                )
+                created.append({
+                    "metric": metric, "growth": float(fraction),
+                    "growth_percent": round(float(fraction) * 100.0, 4),
+                    "fiscal_period": row.fiscal_period, "period_basis": row.period_basis,
+                    "calculation_id": ratio_id, "delta_id": delta_id,
+                    "input_ids": [delta_id, previous_id],
+                    "source_periods": [current_period, previous_period],
+                })
+        return created, warnings
+
     def _ensure_derived_calculation(
         self, *, evidence_id: str, symbol: str, metric: str, value: float,
         currency: str, unit: str, operation: Operation, input_ids: Iterable[str],

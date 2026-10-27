@@ -272,9 +272,9 @@ def test_balance_sheet_only_snapshot_declares_what_is_missing(tmp_path) -> None:
     )))
 
     assert result["status"] == "ok"
-    assert result["derived"] == {"ttm": [], "single_quarter": []}
+    assert result["derived"] == {"ttm": [], "single_quarter": [], "growth": []}
     assert set(result["derivation_warnings"]) == {
-        "derivation_missing:ttm", "derivation_missing:single_quarter"
+        "derivation_missing:ttm", "derivation_missing:single_quarter", "growth_missing:yoy",
     }
 
 
@@ -394,3 +394,128 @@ def test_duplicate_coverage_returns_an_error_envelope(tmp_path) -> None:
     assert result["status"] == "error"
     assert "Duplicate evidence ID" in result["error"]
     assert "20259M" in result["error"]
+
+
+# ---------------------------------------------------------------------------
+# Year-over-year: the same outlet for the most common prose division
+# ---------------------------------------------------------------------------
+
+def _income_statements():
+    from src.cn.domain import FinancialStatement
+
+    return [
+        FinancialStatement(
+            statement_type="income", fiscal_period=period,
+            period_basis=f"{period}_CUMULATIVE",
+            published_at="2025-10-31T00:00:00+08:00",
+            available_at="2025-10-31T00:00:00+08:00",
+            currency="CNY", unit="CNY",
+            values={"revenue": revenue, "net_profit": profit},
+        )
+        for period, (revenue, profit) in INCOME.items()
+    ]
+
+
+def test_growth_row_compares_like_for_like() -> None:
+    """The newest cumulative period against the same period last year — not against FY."""
+    from src.cn.periods import latest_growth_rows
+
+    rows, warnings = latest_growth_rows(_income_statements())
+
+    assert warnings == []
+    assert len(rows) == 1
+    assert rows[0].fiscal_period == "20259M" and rows[0].period_basis == "YOY"
+    assert rows[0].source_periods == ("20259M", "20249M")
+
+
+def test_growth_chain_is_two_records_and_the_ledger_recomputes_it() -> None:
+    """``subtract`` then ``divide``: the stored ratio is bit-identical to the derived one."""
+    from src.cn.periods import latest_growth_rows
+
+    ledger = _ledger_with_facts()
+    rows, _ = latest_growth_rows(_income_statements())
+    created, mint_warnings = ledger.add_growth_calculations(symbol=SYMBOL, rows=rows)
+
+    assert mint_warnings == []
+    by_metric = {row["metric"]: row for row in created}
+    expected = (1200.0 - 700.0) / 700.0
+    assert by_metric["revenue"]["growth"] == expected
+    assert by_metric["revenue"]["growth_percent"] == round(expected * 100.0, 4)
+
+    ratio = ledger.get("calc_yoy_revenue_20259M")
+    assert ratio.operation == "divide" and ratio.unit == "ratio"
+    assert ratio.metric == "revenue_yoy"
+    assert ratio.input_ids == (
+        "calc_delta_yoy_revenue_20259M", "fact_600519_SH_revenue_20249M",
+    )
+    assert ledger.validate(research_as_of=CUTOFF).valid
+
+
+def test_growth_skips_a_zero_denominator_before_minting() -> None:
+    from dataclasses import replace
+
+    from src.cn.periods import latest_growth_rows
+
+    statements = [
+        replace(item, values=dict(item.values, revenue=0.0))
+        if item.fiscal_period == "20249M" else item
+        for item in _income_statements()
+    ]
+    rows, warnings = latest_growth_rows(statements)
+
+    assert warnings == ["growth_zero_base:revenue:20259M"]
+    assert "revenue" not in rows[0].values
+    assert rows[0].values["net_profit"] == (500.0 - 300.0) / 300.0
+
+
+def test_a_ratio_without_its_inputs_is_skipped() -> None:
+    ledger = _ledger_with_facts()
+    row = DerivedPeriod("income", "2026Q1", "YOY", {"revenue": 0.5}, ("2026Q1", "2025Q1"))
+
+    created, warnings = ledger.add_growth_calculations(symbol=SYMBOL, rows=[row])
+
+    assert created == []
+    assert warnings == ["derived_skipped:revenue:2026Q1"]
+
+
+def test_ttm_over_ttm_is_declared_unsupported_rather_than_guessed() -> None:
+    """A ratio of two *calculations* needs different plumbing; this says so out loud.
+
+    Minting it anyway would mean pointing ``divide`` at an operand ID this ledger
+    never produced, and the recomputation would then validate against the wrong
+    number — silently. See ``periods.latest_growth_rows`` for the reasoning.
+    """
+    ledger = _ledger_with_facts()
+    row = DerivedPeriod("income", "20259M", "YOY_TTM", {"revenue": 0.5}, ("20259M", "20249M"))
+
+    created, warnings = ledger.add_growth_calculations(symbol=SYMBOL, rows=[row])
+
+    assert created == []
+    assert warnings == ["growth_basis_unsupported:YOY_TTM"]
+
+
+def test_include_derived_returns_a_citable_yoy(tmp_path) -> None:
+    result = _run(tmp_path, research_as_of=CUTOFF, include_derived=True)
+
+    growth = {row["metric"]: row for row in result["derived"]["growth"]}
+    assert growth["revenue"]["growth"] == (1200.0 - 700.0) / 700.0
+    assert growth["revenue"]["calculation_id"] == "calc_yoy_revenue_20259M"
+    assert result["validation"] is True, result["validation_errors"]
+    assert {"calc_yoy_revenue_20259M", "calc_delta_yoy_revenue_20259M"} <= set(result["evidence_ids"])
+
+
+def test_the_gate_recomputes_the_ratio_it_was_shown(tmp_path) -> None:
+    from src.validation.research_gate import snapshot_evidence_records
+
+    result = _run(tmp_path, research_as_of=CUTOFF, include_derived=True)
+    records = snapshot_evidence_records(
+        json.loads((tmp_path / "600519.SH_derived_v1.json").read_text(encoding="utf-8")),
+        state=_state_citing(result),
+    )
+
+    by_id = {record["evidence_id"]: record for record in records}
+    ratio = by_id["calc_yoy_revenue_20259M"]
+    assert ratio["value"] == (1200.0 - 700.0) / 700.0
+    assert ratio["operation"] == "divide"
+    for input_id in ratio["input_ids"]:
+        assert input_id in by_id

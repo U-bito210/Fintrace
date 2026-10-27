@@ -187,3 +187,73 @@ def latest_derived_rows(
     }
     warnings = [f"derivation_missing:{key}" for key, row in rows.items() if row is None]
     return rows, warnings
+
+
+def _growth_row(
+    statement_type: str, current: FinancialStatement, previous: FinancialStatement, basis: str
+) -> Tuple[Optional[DerivedPeriod], List[str]]:
+    """``(current − previous) / previous`` per metric, as a fraction — never a percent.
+
+    Written as a subtraction over the divisor on purpose: that is exactly the shape
+    the ledger recomputes (a ``subtract`` record divided by the prior fact), so the
+    stored ratio and the re-derived ratio are the same float rather than differing
+    in the last bits. A percent stays a display concern: storing one would need a
+    multiplication by 100, and no evidence record holds ``100``.
+    """
+    values: Dict[str, Optional[float]] = {}
+    warnings: List[str] = []
+    for key in sorted(set(current.values or {}) | set(previous.values or {})):
+        now = (current.values or {}).get(key)
+        before = (previous.values or {}).get(key)
+        if now is None or before is None:
+            continue
+        if not before:
+            warnings.append(f"growth_zero_base:{key}:{current.fiscal_period}")
+            continue
+        values[key] = (now - before) / before
+    if not values:
+        return None, warnings
+    return (
+        DerivedPeriod(statement_type, current.fiscal_period, basis, values,
+                      (current.fiscal_period, previous.fiscal_period)),
+        warnings,
+    )
+
+
+def latest_growth_rows(
+    statements: Iterable[FinancialStatement],
+) -> Tuple[List[DerivedPeriod], List[str]]:
+    """The newest year-over-year comparison the filings can actually support.
+
+    ``YOY`` is an as-filed cumulative period against the same period last year — the
+    「前三季度同比增长」 a model would otherwise divide by hand. This is the shared
+    definition the tool and the research gate both use, so one ratio has one
+    evidence ID on both sides.
+
+    Deliberately **not** here: TTM-over-TTM growth. Its operands are TTM
+    *calculations*, not disclosed facts, so minting it means feeding one calculation
+    into another — that plumbing does not exist yet, and a ratio built on a guess
+    about the operand IDs would validate against the wrong numbers. A missing
+    predecessor yields no row; a zero predecessor is dropped with a declared reason
+    rather than divided by.
+    """
+    income = [
+        item for item in statements
+        if item.statement_type == "income" and supports_period_engine(item.fiscal_period)
+    ]
+    try:
+        indexed = FinancialPeriodEngine._index(income, "income")
+    except PeriodEngineError as exc:
+        return [], [f"growth_unavailable:{exc}"]
+
+    for current in sorted(income, key=lambda item: period_sort_key(item.fiscal_period), reverse=True):
+        year, kind = _parse_period(current.fiscal_period)
+        previous = indexed.get((year - 1, kind))
+        if previous is None:
+            continue
+        row, warnings = _growth_row("income", current, previous, "YOY")
+        if row is None and not warnings:
+            warnings.append("growth_missing:yoy")
+        return ([row] if row is not None else []), warnings
+
+    return [], ["growth_missing:yoy"]

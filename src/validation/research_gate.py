@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from src.cn.domain import FinancialStatement
 from src.cn.evidence import EvidenceLedger
 from src.cn.industries import get_industry_code, is_financial_institution
-from src.cn.periods import latest_derived_rows
+from src.cn.periods import latest_derived_rows, latest_growth_rows
 from src.cn.research import ResearchState
 from src.validation.financial_validator import FinancialValidator, ValidationResult
 
@@ -341,11 +341,23 @@ def _derived_calculation_records(
         if row is None:
             continue
         source = indexed.get(str(row.source_periods[0]))
+        currency = str(getattr(source, "currency", "") or "CNY")
         ledger.add_derived_periods(
             symbol=symbol, rows=[row],
-            currency=str(getattr(source, "currency", "") or "CNY"),
+            currency=currency,
             unit=str(getattr(source, "unit", "") or "CNY"),
         )
+
+    # Year-over-year ratios are derived numbers too, so the gate recomputes them on
+    # the same rule: latest as-filed cumulative, and latest TTM-over-TTM.
+    growth_rows, _growth_warnings = latest_growth_rows(indexed.values())
+    if growth_rows:
+        source = indexed.get(str(growth_rows[0].source_periods[0]))
+        ledger.add_growth_calculations(
+            symbol=symbol, rows=growth_rows,
+            currency=str(getattr(source, "currency", "") or "CNY"),
+        )
+
     return [
         asdict(record) for record in ledger.records()
         if record.kind == "calculation" and record.evidence_id in trusted_ids
