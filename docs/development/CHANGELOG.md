@@ -1,6 +1,122 @@
 # CHANGELOG.md — 开发文档体系变更记录
 
-> 版本：v2.0 → v3.0 → v3.1 → v3.2 → v3.3 → v3.3.1 → v3.4 → v3.5 → v3.6 → **v3.7 消融泄漏判定收口** ｜ 变更日期：2026-10-26
+> 版本：v2.0 → v3.0 → v3.1 → v3.2 → v3.3 → v3.3.1 → v3.4 → v3.5 → v3.6 → v3.7 → v3.8 → **v3.9 派生值有了工具出口** ｜ 变更日期：2026-10-26
+
+---
+
+## v3.9 TTM / 单季不再只能靠模型口算（2026-10-26）—— 技术债 ⑦ 的前半段
+
+### 一、动因
+
+`MASTER_PLAN §10` 红线第一条是"不用 LLM 做可由 Python 精确计算的算术"。v3.6 量到的最大一类误报正是
+派生值：模型写「5,217.32 亿元」= 2025FY + 2026H1 − 2025H1，**算得完全对**，但账本里只有披露值，于是
+它和编造数字读数相同。根因不是模型爱算，而是**没有任何工具替它算**（`AGENT_CAPABILITY §5` 第 7 行）。
+
+### 二、做法：扩一个工具，而不是再造一个工具
+
+按 `financial-tool-contract` 的"优先扩焦点工具、避免重叠"，改 `get_cn_financials` 加一个可选
+`include_derived`（默认 `false`）：
+
+- 行由 `FinancialPeriodEngine.derive_ttm` / `derive_single_quarters` 推，**只取最新锚点**（一张真实快照
+  有 ~250 条 statement，全推会把负载炸开），只覆盖利润表——资产负债表是存量，引擎本身拒绝差分
+  （`src/cn/periods.py:107,130`）。
+- 值挂计算链：三源 TTM = 先 `add` 出 subtotal 再 `subtract`（账本的 subtract 是"首项减其余"，加法必须先
+  物化），两源单季 = 一次 `subtract`，单源（FY 即自身 TTM）**不造记录**，直接指向披露事实。
+  ID 逐字沿用 `src/cn/report.py:100-112` 的 `calc_ttm_{metric}_{period}` / `…_subtotal_…`，
+  同一个量在全仓只有一个 ID；单季用 `calc_sq_{metric}_{period}`。
+- 记录 metric 名带后缀（`revenue_ttm`），所以它**不会**冒充 `required_metrics=("revenue",)` 要的披露值。
+- 缺源事实 → `derived_skipped:{metric}:{period}` 并且不返回该行；同 ID 不同值 → `derived_conflict`
+  且保留第一条。两条都是"宁可少给，不猜"。
+
+### 三、测试顺手抓到的两个真缺陷
+
+1. **`period_sort_key` 排不了派生季度标签。** `2025Q2/Q3/Q4` 不是披露过的期间，`period_sort_key`
+   返回 `(0, 0, '2025Q3')` —— 用它挑"最新单季"会永远选中 Q1（实测：期望 `2025Q3` 拿到 `2025Q1`）。
+   改成按**该行消费的最新源报表**排序，语义也更对：派生行的新鲜度不该超过它的输入。
+2. **快照里同一期间出现两行时，工具抛裸异常。** 账本在 `execute` 的 try 之外，`EvidenceError` 直接
+   冒出去，模型看到的是 traceback 而不是信封。现把建账本+推导+自校一起包住，返回
+   `status:"error"` 并写明重复的是哪个 ID。这一条与本特性无关，是既有缺陷。
+
+### 四、闸门侧：派生值可以被判决了
+
+只给工具出口还不够：`snapshot_evidence_records` 原先只重建 fact 记录，答案引用
+`calc_ttm_*` 时 Validator 仍然读不到任何东西，照旧 `no_evidence`。本轮补上这半边，
+做法是**闸门自己重算，不信工具报的数**：
+
+- `research_gate.py::_derived_calculation_records` 用同一个
+  `src.cn.periods.latest_derived_rows`（工具与闸门共用一份"最新 TTM/最新单季"定义，
+  免得两边各算一套 —— 那正是 v3.4 状态词表的教训）从快照披露值重推，
+  再走 `EvidenceLedger.add_derived_periods` 生成计算链。
+- 采信规则没变，只是多了一层：记录必须同时满足「ID 出现在 `ok` 轨迹的返回值里」
+  与「闸门自己算得出来」。工具 payload 里写错数字对闸门毫无影响，因为闸门根本不读它。
+- 只在 `trace.arguments.include_derived` 为真时触发；快照里现存任何路径都不传这个参数，
+  所以既有读数逐列不变（`--dry-run` 已验证）。
+- 派生记录的 metric 带后缀（`revenue_ttm`），`FinancialValidator.period_basis` 同类检查
+  因此不会把 TTM 与披露 YTD 混为一个期间；写端测的时候踩到了这点，夹具的
+  `period_basis` 必须是 `20259M_CUMULATIVE` 这种真实快照形状，裸期间标签会被判
+  `period_basis_mismatch`。
+- 只在 `statement_type == "income"` 上建临时账本，并按 `(类型, 期间)` 去重（后到覆盖先到，
+  与上面事实循环对撞 ID 时的既有行为一致）——这样 `EvidenceError` 不可能在校验内部抛出。
+
+### 五、还剩什么（已写进 AGENT_CAPABILITY §5 第 7 行）
+
+- 快照侧没有同比（YoY）出口。
+- `answer_audit` 的事实库还没接 `latest_derived_rows`，所以 v3.6 的三条 caveat 与读数
+  **都没变**。这一步不能顺手做：审计按「指标名 + 期间」匹配 claim，派生行该以
+  `revenue` + 某个期间键入库，还是以 `revenue_ttm` 入库，取决于 `extract_claims_rules`
+  到底能不能把「TTM／滚动年度」这类说法解析成期间 —— 那要在语料上量过才定，
+  否则可能把误报换成更危险的**假通过**。
+
+验证：新增 17 条离线测试（`tests/test_cn_derived_periods.py`），真实快照手算核对
+`20259M TTM net_profit = 64,626,746,712.18 + 86,228,146,421.62 − 60,827,552,118.51 = 90,027,341,015.29`
+与工具输出一致；全量离线 **1841 passed / 0 failed / 3 deselected**（1772 + 69）；smoke 23/23；
+`--dry-run` 产物逐列不变且 CI 门禁 `exit 0`，证明这次契约变化对既有读数是加性的。
+行为差异只出现在 `include_derived=true` 的轨迹上：同一夹具下，闸门重建前只引用派生 ID 的记录数为 0
+（本轮实测过），重建后 `calc_ttm_revenue_20259M` 与其 subtotal 都进入 Validator 视野，
+`required_metrics=("revenue_ttm",)` 第一次可以被满足。
+
+---
+
+## v3.8 技术债⑥：最后一段硬编码提示词进注册表（2026-10-26）
+
+### 一、缺陷
+
+`src/cn/research_agent.py:356-361` 把 "EXECUTION COVERAGE: …" 当作 Python 字面量拼接进 system
+prompt。同一个函数里 `preflight` / `followup` / `context` 三段都走 `render(...)`，只有这段是例外，
+而 CARD-14 的自我声明是"代码里零提示词"。它一直没被抓出来，原因值得记：**注册表门禁只扫已登记提示词的
+文本**，一段从未入册的文本对它而言不存在 —— 保护网看不见它要保护的东西。
+
+### 二、落点
+
+- 新增模板 `src/agents/prompts/templates/cn_research_agent_coverage.1.md`（变量 `required_tools`，
+  `leading_newline: true`），入 `RUN_PROMPT_BUNDLES["research"]`，`python -m src.agents.prompts --write-lock` 重算锁；
+  `tests/fixtures/cn/prompt_golden_hashes.json` 补 `cn_research_agent_coverage@1` 与
+  `_research_system_coverage` 两条（该夹具要求双向覆盖，漏一条即红）。
+- `record_usage` 循环补第三条条件：本轮没点名 required_tools 就不算发送过这段，与 preflight /
+  followup 同一套"只登记真发出去的"规则。
+- 组装仍在 Python（`", ".join(f"`{tool}`")` 是拼装不是内容）。与既有片段对齐后，coverage 段只贡献
+  一个前导换行，原来是两个 —— 纯空白差异，但研究 bundle 的 `prompt_hash` 因新增片段而改变。
+
+### 三、顺手量到门禁自身的一个空档
+
+`test_no_prompt_text_is_hard_coded_in_python`（§10 网 1）按**整行**比对模板与 `.py` 源码。用一段
+"把该句子拆成三段字符串相加"的字面量做对照：网 1 通过，只有网 2
+`test_the_signature_sentences_that_used_to_be_hard_coded_are_gone` 报错。也就是说**网 1 抓不住改写
+排版的复发**，真正兜住的是 `SIGNATURE_PHRASES` 那份显式清单。已把 "EXECUTION COVERAGE: This composite
+request requires successful calls to" 加进该清单（对照件已删除，工作区无残留）。
+
+### 四、同时订正一条我自己写错的登记
+
+v3.7 §四把「可信证据重建只认 `ok`」记成"漏报问题"。逐行实读 `cn_tools.py:159-262` 后否掉：被这段重建
+覆盖的三个工具（`get_cn_prices` / `get_cn_financials` / `generate_cn_research_report`）只发
+`tool_ok` / `tool_error`，**今天不丢任何证据**，剩下的只是一处未声明的耦合。改以特征测试把它钉住：
+`tests/test_cn_research_gate_status_contract.py::test_evidence_reconstruction_trusts_ok_only_and_loses_nothing_today`
+用真实工具跑出证据 ID，两个状态只差 `result_status` 一个字段，`ok` 能重建出 `revenue`、`partial` 得 `[]`。
+量到的一处细节：只放宽 `research_gate.py:226-231` 的 `trusted_ids` 收集器，读数完全不变 —— 真正扣住
+证据的是 `:241` 的循环守卫。方向仍然保持 fail-closed（宁可少采信，不凭空造 provenance）。
+
+验证：`tests/test_cn_prompt_migration.py` + `tests/test_agents_prompts_registry.py` + 闸门/代理/消融/基准共 136 passed；
+`python -m src.agents.prompts --check` 锁未漂移。
 
 ---
 
@@ -51,8 +167,9 @@
   v3.5 已登记；改它同样会动已发布口径，须连同重新实测一起做。
 - `research_gate.py:229/241` 与 `ablation_agent.py:308/315` 的**可信证据**判据（只有 `== "ok"` 的
   轨迹才被允许向 Validator 重建 provenance）。这里 `!= "ok"` 的后果是**不采信**，方向是 fail-closed，
-  不会凭空造证据；但 `partial` 的真实证据因此进不了 Validator，是个漏报问题，放宽它等于动信任边界，
-  要单独一轮带实测的决定。
+  不会凭空造证据。本条原写作"`partial` 的真实证据因此进不了 Validator，是个漏报问题"——**该说法在 v3.8
+  被实读否掉**：被这段重建覆盖的三个工具只发 `tool_ok`/`tool_error`（`cn_tools.py:159-262` 逐行读过），
+  今天不丢任何证据；剩下的只是一处**未声明的耦合**。已改成特征测试把它钉住（见 v3.8），不再列为待修。
 - `src/cn/benchmark.py:68` 的 `status_ok` 取**最后一次**调用与 `case.expected_status` 比对，多工具案例的
   中间失败会被掩盖。它是夹具自己的契约而非硬编码 `"ok"`，改它同样会动已发布口径。
 - 展示侧的 `!= "ok"`（`workbench.py:3787/3997/5077`、`rehearse_demo.py:127/696`、
