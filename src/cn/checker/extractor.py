@@ -32,6 +32,7 @@ from ..normalization.metrics import is_known_metric, resolve_metric
 from ..normalization.models import Scope
 from ..normalization.periods import canonical_period
 from ..normalization.units import canonical_unit, parse_numeric
+from .facts import period_basis_in_text
 from .models import ClaimType, DraftClaim
 from .sentences import DraftSentence
 
@@ -374,6 +375,10 @@ def _to_claim(item: Dict[str, Any], sentence: DraftSentence) -> DraftClaim:
         metric=metric,
         metric_label=metric_label,
         period=period,
+        # Read off the sentence, not off the model's output: the schema has no
+        # window field, and a window the model *claims* saw is exactly the kind of
+        # reading a model can hallucinate. The wording is there or it is not.
+        period_basis=period_basis_in_text(sentence.text),
         value=value,
         value_literal=value_literal,
         unit=unit,

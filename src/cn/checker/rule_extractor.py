@@ -26,6 +26,7 @@ from ..normalization.models import Scope
 from ..normalization.units import UNIT_SCALES, canonical_unit, parse_numeric
 from .checker import is_forward_looking
 from .extractor import EXTRACTOR_LLM, ExtractionOutcome, resolve_period_label
+from .facts import period_basis_in_text
 from .models import ClaimType, DraftClaim
 from .sentences import DraftSentence
 
@@ -55,6 +56,9 @@ _PERIOD_RES = (
     (re.compile(r"(\d{4})\s*年?\s*(?:一季报|Q1)"), "Q1"),
     (re.compile(r"(\d{4})\s*年度?"), "FY"),
 )
+#: The window a sentence names *in words* is resolved by ``facts.period_basis_in_text``,
+#: shared with the model-path extractor — see ``PERIOD_BASIS_RES`` there for why only
+#: TTM wording counts.
 _REFERENCE_RES = (
     re.compile(r"[（(]\s*(?:来源|见|参见|详见)\s*[:：]?\s*(?P<ref>[^）)]+)[）)]"),
     re.compile(r"(?:来源|见|参见|详见)\s*[:：]?\s*(?P<ref>[\w.-]+\.pdf\s*(?:第\s*\d+\s*页|#p\d+)?)", re.IGNORECASE),
@@ -115,6 +119,7 @@ def _claim_from_sentence(sentence: DraftSentence) -> Optional[DraftClaim]:
     value_match = _VALUE_RE.search(text)
     growth_match = _GROWTH_RE.search(text)
     period = _find_period(text)
+    period_basis = period_basis_in_text(text)
     multiple = _find_multiple(text)
     causal = _CAUSAL_RE.search(text) or _REVERSE_CAUSAL_RE.search(text)
     forward = is_forward_looking(text)
@@ -172,6 +177,7 @@ def _claim_from_sentence(sentence: DraftSentence) -> Optional[DraftClaim]:
         metric=metric,
         metric_label=metric_label,
         period=period,
+        period_basis=period_basis,
         value=value,
         value_literal=value_literal,
         unit=unit,

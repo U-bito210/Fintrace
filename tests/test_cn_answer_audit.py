@@ -12,6 +12,7 @@ from src.cn.checker.answer_audit import (
     AUDIT_STATUS,
     MAX_STORED_FINDINGS,
     audit_answer,
+    derived_ttm_facts,
     facts_from_snapshot,
 )
 from src.validation import check_source_is_model_free, checker_module_source
@@ -63,6 +64,41 @@ def _audit(text: str, payload=SNAPSHOT, **kwargs) -> dict:
     return audit_answer(text, snapshot_payload=payload, **kwargs)
 
 
+def _income(period: str, revenue: float, available_at: str) -> dict:
+    """One income statement as a snapshot payload carries it (``providers/snapshot.py``)."""
+    return {
+        "statement_type": "income", "fiscal_period": period, "period_basis": period,
+        "currency": "CNY", "unit": "CNY",
+        "published_at": available_at, "available_at": available_at,
+        "values": {"revenue": revenue},
+    }
+
+
+#: A filing history that *can* produce TTM rows, so the window filter has something
+#: to filter. Every number below is hand-checkable:
+#:   TTM(2025 前三季度) = 20259M + 2024FY − 20249M = 900 + 1,000 − 800 = 1,100 亿元
+#:   TTM(2025 上半年)   = 2025H1 + 2024FY − 2024H1 = 700 + 1,000 − 500 = 1,200 亿元
+#:   TTM(2024FY)        = the annual filing itself = 1,000 亿元
+#: 2025Q1 has no 2024Q1 to complete its window, so it must yield no row.
+NINE_MONTH_SNAPSHOT = {
+    "snapshot_id": "600519.SH_ttm_v1",
+    "symbol": "600519.SH",
+    "research_as_of": "2026-04-01T00:00:00+08:00",
+    "data": {
+        "profile": {"name": "测试样例"},
+        "bars": [],
+        "statements": [
+            _income("20259M", 90_000_000_000.0, "2025-10-30T00:00:00+08:00"),
+            _income("2025H1", 70_000_000_000.0, "2025-08-30T00:00:00+08:00"),
+            _income("2025Q1", 30_000_000_000.0, "2025-04-30T00:00:00+08:00"),
+            _income("2024FY", 100_000_000_000.0, "2025-03-20T00:00:00+08:00"),
+            _income("20249M", 80_000_000_000.0, "2024-10-30T00:00:00+08:00"),
+            _income("2024H1", 50_000_000_000.0, "2024-08-30T00:00:00+08:00"),
+        ],
+    },
+}
+
+
 def test_rounding_to_the_written_digits_is_not_punished() -> None:
     """1,234.57 亿元 is 211,000 元 off the disclosure; half-ULP of 「.57」 is 500,000 元."""
     result = _audit("公司2025年全年营业收入为 1,234.57 亿元。")
@@ -95,57 +131,174 @@ def test_a_correct_derived_figure_is_flagged_and_that_is_the_documented_limit() 
     """Characterization test for why this audit must not gate a conclusion.
 
     223,456,789,000 元 = 2025FY + 2024FY is correct arithmetic over disclosed
-    values, yet it equals no single disclosure — so it reads exactly like a
-    fabrication. If a future change teaches the audit about derived values, this
-    is the test that must be updated deliberately, not as collateral.
+    values, yet it equals no single disclosure and no TTM window either — so it
+    still reads exactly like a fabrication. v3.12 taught the audit about TTM; this
+    test pins the derived shapes it still cannot see.
     """
     combined = FY25_REVENUE + FY24_REVENUE
     result = _audit(f"公司2024与2025全年营业收入合计为 {combined/1e8:,.2f} 亿元。")
 
     assert combined == 223_456_789_000.0
-    assert result["error_findings"] >= 1, "派生值的局限若被改掉，这里应先变红"
+    assert result["error_findings"] >= 1, "该派生形态若被放行，说明窗口过滤被放宽了"
 
 
-def test_a_ttm_sentence_is_read_as_an_as_filed_one() -> None:
-    """Measured with ``scripts/measure_prose_derived_phrasing.py``.
+def test_the_engine_rows_join_the_base_under_the_ledgers_ids() -> None:
+    """``derived_ttm_facts`` must not invent identifiers.
 
-    「2025年…TTM营业收入」 resolves to period ``2025FY`` and nothing records the TTM
-    qualifier: ``DraftClaim`` has no basis field and ``check_report`` matches on
-    (metric, period) only (the checker mentions ``period_basis`` in exactly one
-    place, checker.py:793). So the audit compares a TTM figure against the
-    as-filed annual number — which is why a correct TTM reads as an error.
+    ``EvidenceLedger.add_derived_periods`` mints ``calc_ttm_{metric}_{period}`` for a
+    combined row and reuses the disclosed ``fact_…`` id for an annual filing that is
+    its own TTM. Same rule here, or a finding would cite an evidence id that no
+    ledger has ever produced.
     """
-    result = _audit("公司2025年全年TTM营业收入为 2,000.00 亿元。")
+    rows, warnings = derived_ttm_facts(NINE_MONTH_SNAPSHOT)
 
-    numeric = [f for f in result["findings"] if f["check_type"] == "numeric_error"]
-    assert numeric, result["findings"]
-    assert "2025FY" in numeric[0]["expected"]
+    assert warnings == []
+    assert {row.normalized_fact_id: row.value for row in rows} == {
+        "calc_ttm_revenue_20259M": 110_000_000_000.0,
+        "calc_ttm_revenue_2025H1": 120_000_000_000.0,
+        "fact_600519_SH_revenue_2024FY": 100_000_000_000.0,
+    }
+    assert {row.period_basis for row in rows} == {"TTM"}
+    assert {row.period_key for row in rows} == {"20259M", "2025H1", "2024FY"}
 
 
-def test_widening_the_fact_base_by_period_key_would_produce_a_false_pass() -> None:
-    """The guard against the obvious fix.
+def test_a_ttm_row_is_knowable_only_after_its_newest_input() -> None:
+    """The window is 20259M + 2024FY − 20249M; the last of those lands 2025-10-30."""
+    rows, _warnings = derived_ttm_facts(NINE_MONTH_SNAPSHOT)
+    by_id = {row.normalized_fact_id: row for row in rows}
 
-    Adding the engine's TTM row under the same (metric, period) as a disclosure
-    makes the very same sentence pass. Here that "TTM row" is a made-up number, and
-    the audit stops saying anything about it: a false pass, strictly worse than the
-    false positive above. Any real fix has to carry the basis on the claim *and*
-    select facts by it — never widen this key.
+    assert by_id["calc_ttm_revenue_20259M"].available_at == "2025-10-30T00:00:00+08:00"
+
+
+def test_a_statement_after_the_cutoff_contributes_no_window() -> None:
+    """2025FY arrives on 2026-04-28, ten days after the research date.
+
+    Its annual filing would otherwise be its own TTM row and could condemn — or
+    bless — a figure nobody could have known yet.
     """
     import copy
 
-    polluted = copy.deepcopy(SNAPSHOT)
-    extra = dict(polluted["data"]["statements"][0])
-    extra["values"] = {"revenue": 200_000_000_000.0}
-    polluted["data"]["statements"].append(extra)
+    payload = copy.deepcopy(NINE_MONTH_SNAPSHOT)
+    late = _income("2025FY", 130_000_000_000.0, "2026-04-28T00:00:00+08:00")
+    payload["data"]["statements"].append(late)
 
-    clean = _audit("公司2025年全年TTM营业收入为 2,000.00 亿元。")
-    widened = _audit("公司2025年全年TTM营业收入为 2,000.00 亿元。", polluted)
+    rows, _warnings = derived_ttm_facts(payload)
 
-    assert clean["error_findings"] >= 1
-    assert widened["fact_base_size"] == clean["fact_base_size"] + 1
-    assert [f for f in widened["findings"] if f["check_type"] == "numeric_error"] == [], (
-    "同键塞进第二个值就把错误数字放行了——这条断言失败说明事实库被放宽了，"
-    "必须先给 claim 带上期间口径再谈派生值")
+    assert "2025FY" not in {row.period_key for row in rows}
+    assert len(rows) == 3
+
+
+def test_a_named_ttm_figure_is_now_judged_against_ttm_rows() -> None:
+    """1,100.00 亿元 = 900 + 1,000 − 800: correct, and said to be TTM in the sentence.
+
+    Before v3.12 this was reported ``numeric_error`` against the annual figure — the
+    false positive measured in ``scripts/measure_prose_derived_phrasing.py``.
+    """
+    result = _audit("公司2025年前三季度TTM营业收入为 1,100.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    assert result["claims_extracted"] == 1
+    assert result["derived_values_in_base"] == 3
+    assert result["error_findings"] == 0, result["findings"]
+
+
+def test_a_fabricated_ttm_figure_is_still_a_numeric_error() -> None:
+    """The widening only forgives the number the filings actually produce."""
+    result = _audit("公司2025年前三季度TTM营业收入为 1,150.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    numeric = [f for f in result["findings"] if f["check_type"] == "numeric_error"]
+    assert numeric, result["findings"]
+    assert numeric[0]["expected"] == "110,000,000,000元（20259M）"
+    assert numeric[0]["evidence_ids"] == ["calc_ttm_revenue_20259M"]
+
+
+def test_an_as_filed_sentence_cannot_borrow_the_ttm_row() -> None:
+    """The guard v3.10 asked for, now enforced by the window rather than by fear.
+
+    Same period, same metric, same 1,100 亿元 — but the sentence names no window, so
+    it claims an as-filed nine-month figure and is judged against one (900 亿元). A
+    TTM row must never be able to satisfy it, or widening the base would turn a
+    fabricated number into a silent pass.
+    """
+    result = _audit("公司2025年前三季度营业收入为 1,100.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    numeric = [f for f in result["findings"] if f["check_type"] == "numeric_error"]
+    assert numeric, result["findings"]
+    assert numeric[0]["expected"] == "90,000,000,000元（20259M）"
+    assert numeric[0]["evidence_ids"] == ["fact_600519_SH_revenue_20259M"]
+
+
+def test_a_ttm_growth_claim_is_not_recomputed_from_as_filed_rows() -> None:
+    """「TTM 同比增长」 divides TTM by TTM, and this history has no 2024 TTM window.
+
+    With no window on the claim, the checker took the as-filed ends and computed
+    (900 − 800) / 800 = +12.5%, reporting a 10% sentence as an arithmetic error. Now
+    it says what it cannot see instead of answering a different question.
+    """
+    result = _audit("公司2025年前三季度TTM营业收入同比增长 10.00%。", NINE_MONTH_SNAPSHOT)
+
+    types = {f["check_type"] for f in result["findings"]}
+    assert "calculation_error" not in types, result["findings"]
+    assert "missing_citation" in types, result["findings"]
+    assert result["error_findings"] == 0
+
+
+def test_an_unusable_income_row_is_declared_and_the_rest_stay_auditable() -> None:
+    """One bad row must not cost the audit its whole window layer.
+
+    The engine needs 2024H1 only for the 2025H1 window, so dropping that row loses
+    exactly one row and says so — the nine-month window keeps being checked, and the
+    envelope carries the reason instead of quietly having fewer facts.
+    """
+    import copy
+
+    payload = copy.deepcopy(NINE_MONTH_SNAPSHOT)
+    for item in payload["data"]["statements"]:
+        if item["fiscal_period"] == "2024H1":
+            item["unexpected_provider_key"] = 1
+
+    rows, warnings = derived_ttm_facts(payload)
+    result = _audit("公司2025年前三季度TTM营业收入为 1,100.00 亿元。", payload)
+
+    assert {row.period_key for row in rows} == {"20259M", "2024FY"}
+    assert any(item.startswith("derived_row_unusable:2024H1") for item in warnings)
+    assert result["derivation_warnings"] == warnings[:6]
+    assert result["error_findings"] == 0, result["findings"]
+
+
+def test_a_duplicated_period_keeps_the_last_row() -> None:
+    """The gate's rule, reused: one row per period, last one wins.
+
+    Anything else would put two conflicting values under one evidence id, and the
+    audit would then be judging a sentence against whichever row the dict happened to
+    keep while citing an id whose meaning changed.
+    """
+    import copy
+
+    payload = copy.deepcopy(NINE_MONTH_SNAPSHOT)
+    payload["data"]["statements"].append(
+        _income("20259M", 95_000_000_000.0, "2025-10-31T00:00:00+08:00")
+    )
+
+    rows, warnings = derived_ttm_facts(payload)
+    by_key = {row.period_key: row.value for row in rows}
+
+    assert warnings == []
+    assert by_key["20259M"] == 115_000_000_000.0      # 950 + 1,000 − 800
+    assert len([row for row in rows if row.period_key == "20259M"]) == 1
+
+
+def test_no_window_rows_means_the_ttm_sentence_is_unverified_not_passed() -> None:
+    """``SNAPSHOT`` carries no ``statement_type``, so nothing is derivable.
+
+    The audit has to keep working and say plainly that it could not build any window:
+    a TTM sentence there is unverifiable, never read as verified.
+    """
+    result = _audit("公司2025年前三季度TTM营业收入为 1,100.00 亿元。")
+
+    assert result["derived_values_in_base"] == 0
+    assert result["status"] == AUDIT_STATUS
+    assert result["error_findings"] == 0
+    assert any("推不出任何 TTM 行" in item for item in result["caveats"])
 
 
 def test_figures_inside_tables_reach_no_verdict() -> None:

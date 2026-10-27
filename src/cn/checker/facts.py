@@ -59,6 +59,63 @@ def _close(left: float, right: float, tolerance: float = 0.0) -> bool:
     return abs(left - right) <= max(tolerance, _REL_EPS * max(abs(left), abs(right), 1.0))
 
 
+#: Period bases that are *derived windows*, not as-filed disclosures. A sentence
+#: that says TTM may only be checked against a TTM row, and a sentence that names
+#: no window may only be checked against as-filed rows — otherwise adding the
+#: engine's TTM values to the fact base lets a fabricated number pass, which
+#: v3.10 measured directly (``scripts/measure_prose_derived_phrasing.py``).
+DERIVED_BASES = frozenset({"TTM", "SINGLE_QUARTER", "YOY"})
+
+#: The window words a draft uses, and the basis each one names. Kept next to
+#: ``DERIVED_BASES`` so both extractors — the rule twin and the model path — resolve
+#: a window through one function; two resolvers would eventually disagree about what
+#: 「滚动年度」 means, and that disagreement reads as a ``numeric_error`` on a draft
+#: that is correct.
+#:
+#: **Single-quarter wording is deliberately absent, and the reason is measured.** A
+#: 单季 figure is named by a period no filing reports: CARD-02's ``canonical_period``
+#: accepts Q1/H1/9M/FY only, so 「2025年第二季度」 resolves to ``2025FY`` (verified:
+#: ``resolve_period_label('2025Q2') -> (None, None)``). Tagging that claim
+#: ``SINGLE_QUARTER`` would compare a Q2 number against the annual row. The fix
+#: belongs to period resolution, not to this table.
+PERIOD_BASIS_RES = (
+    (re.compile(
+        r"(?<![A-Za-z])TTM(?![A-Za-z])|滚动年度|滚动十二个月|过去十二个月|最近四个季度|近四季"
+    ), "TTM"),
+)
+
+
+def period_basis_in_text(text: object) -> Optional[str]:
+    """The derived window a sentence names, or ``None`` when it names none.
+
+    Only wording counts: a claim with no window word is an as-filed claim, and the
+    checker then compares it against as-filed disclosures only. That asymmetry is
+    the guard v3.10 measured — one shared ``(metric, period)`` key holding both a
+    disclosure and a TTM value let a fabricated number pass.
+    """
+    body = str(text or "")
+    for pattern, basis in PERIOD_BASIS_RES:
+        if pattern.search(body):
+            return basis
+    return None
+
+
+def derived_basis(value: object) -> Optional[str]:
+    """The derived window a fact declares, or ``None`` when it is as-filed.
+
+    Reads either name the layers use for the same idea: CARD-02's
+    ``NormalizedFact.period_kind`` (a :class:`PeriodKind`, and the source the
+    document pipeline fills) or an evidence/snapshot record's ``period_basis`` (a
+    string, and the source :mod:`src.cn.normalization.evidence_bridge` writes).
+
+    Anything outside ``DERIVED_BASES`` counts as as-filed on purpose: real filings
+    carry strings like ``2025FY``, ``20259M_CUMULATIVE`` or ``YTD_CUMULATIVE``, and
+    treating those as a distinct window would silently hide ordinary disclosures.
+    """
+    text = str(getattr(value, "value", value) or "").strip()
+    return text if text in DERIVED_BASES else None
+
+
 @dataclass(frozen=True)
 class Disclosure:
     """One disclosed value, in the base unit, with its full provenance."""
@@ -77,6 +134,7 @@ class Disclosure:
     statement_type: Optional[str] = None
     raw_value: Optional[str] = None
     rank: Tuple[int, int, int, int] = (9, 9, 9, 9)
+    basis: Optional[str] = None        # derived window (TTM/SINGLE_QUARTER/…); None = as filed
 
     @property
     def normalized_fact_id(self) -> str:
@@ -162,6 +220,8 @@ class FactIndex:
         scope = getattr(fact, "scope", None)
         version = getattr(fact, "version", None)
         bbox = getattr(fact, "bbox", None)
+        # Two layers name the same idea differently; whichever is present wins.
+        window = getattr(fact, "period_basis", None) or getattr(fact, "period_kind", None)
         return Disclosure(
             metric=metric,
             period_key=period_key,
@@ -177,6 +237,7 @@ class FactIndex:
             statement_type=getattr(fact, "statement_type", None),
             raw_value=getattr(fact, "raw_value", None),
             rank=_rank_of(fact, bbox),
+            basis=derived_basis(window),
         )
 
     # -- queries ------------------------------------------------------------
@@ -223,12 +284,20 @@ class FactIndex:
         *,
         period_key: Optional[str] = None,
         scope: Optional[str] = None,
+        basis: Optional[str] = None,
     ) -> List[Disclosure]:
+        """Disclosures for a metric, restricted to **one period window kind**.
+
+        ``basis=None`` means as-filed: a sentence that names no window may never be
+        satisfied by a derived TTM row, and a TTM sentence may never be satisfied by
+        an as-filed one. Callers pass ``claim.period_basis``.
+        """
         return [
             item for item in self._disclosures
             if item.metric == metric
             and (period_key is None or item.period_key == period_key)
             and (scope is None or item.scope == scope)
+            and item.basis == basis
         ]
 
     # -- version semantics --------------------------------------------------
@@ -268,7 +337,8 @@ class FactIndex:
         return bool(newest) and item.version != newest
 
     def primary(
-        self, metric: str, *, period_key: Optional[str] = None, scope: Optional[str] = None
+        self, metric: str, *, period_key: Optional[str] = None, scope: Optional[str] = None,
+        basis: Optional[str] = None,
     ) -> Optional[Disclosure]:
         """The disclosure that wins among equals — CARD-02's ``pick_primary`` order.
 
@@ -278,16 +348,23 @@ class FactIndex:
         superseded the excluded ones come back, because a stale value is still
         better than telling the author nothing.
         """
-        pool = self.candidates(metric, period_key=period_key, scope=scope)
+        pool = self.candidates(metric, period_key=period_key, scope=scope, basis=basis)
         if not pool:
             return None
         live = [item for item in pool if not self.is_superseded(item)]
         return sorted(live or pool, key=lambda item: (item.rank, item.fact_id))[0]
 
     def documents_for(self, metric: str, *, period_key: Optional[str] = None) -> List[str]:
+        """Which documents disclose a metric — over as-filed *and* derived rows.
+
+        Not basis-filtered: a derived row lives in the same filing as its inputs, so
+        naming the window would drop the very citation the author needs.
+        """
         return sorted({
-            item.document_id for item in self.candidates(metric, period_key=period_key)
-            if item.document_id
+            item.document_id for item in self._disclosures
+            if item.metric == metric
+            and (period_key is None or item.period_key == period_key)
+            and item.document_id
         })
 
     # -- matching -----------------------------------------------------------
@@ -298,6 +375,7 @@ class FactIndex:
         *,
         period_key: Optional[str] = None,
         scope: Optional[str] = None,
+        basis: Optional[str] = None,
         tolerance: float = 0.0,
     ) -> MatchOutcome:
         """Compare one claimed figure (already in base units) to the disclosure set.
@@ -307,6 +385,11 @@ class FactIndex:
         undeclared period is therefore never a ``period`` mismatch, and an
         undeclared 口径 is never a ``scope`` mismatch — imposing one would build an
         error on an inference the checker made rather than on the draft (§9).
+
+        ``basis`` is a hard filter on the comparison universe, not a declared
+        constraint: a sentence that names no window is compared only against
+        as-filed rows, and a TTM sentence only against TTM rows. Widening it by
+        value alone is exactly how a fabricated derived number gets through.
 
         Precedence, and why each step sits where it does:
 
@@ -327,9 +410,13 @@ class FactIndex:
            other 口径 (合并 vs 母公司).
         6. **absent** — none of the above: the figure is not in the disclosure set.
         """
-        everything = self.candidates(metric)
+        everything = self.candidates(metric, basis=basis)
         if not everything:
-            return MatchOutcome("unverifiable", detail=f"事实库中没有指标 {metric} 的任何披露")
+            return MatchOutcome(
+                "unverifiable",
+                detail=f"事实库中没有指标 {metric} 的任何披露"
+                + (f"（{basis} 口径）" if basis else ""),
+            )
 
         # ``period_key=None`` means the draft declared **no** period, so none is
         # imposed — not "the period is None and therefore nothing matches". The
@@ -411,8 +498,10 @@ class FactIndex:
             )
 
         # 6 — absent. ``expected`` is the primary of the same figure when we have
-        # one; otherwise the most recent disclosure of that metric.
-        fallback = _primary_of(same_figure) or self.primary(metric)
+        # one; otherwise the most recent disclosure of that metric **in the same
+        # window kind** — an as-filed fallback would tell a TTM sentence to quote a
+        # nine-month figure, which is a wrong number wearing a right label.
+        fallback = _primary_of(same_figure) or self.primary(metric, basis=basis)
         if fallback is None:
             return MatchOutcome("unverifiable", detail=f"事实库中没有指标 {metric} 的任何披露")
         return MatchOutcome(
@@ -596,10 +685,13 @@ def _split_page(reference: str) -> Tuple[str, Optional[int]]:
 
 __all__ = [
     "Citation",
+    "DERIVED_BASES",
     "Disclosure",
     "FactIndex",
     "MatchOutcome",
     "ReferenceIndex",
+    "derived_basis",
     "format_amount",
     "format_percent",
+    "period_basis_in_text",
 ]

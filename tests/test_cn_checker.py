@@ -120,6 +120,7 @@ def _nf(
     available_at: Optional[str] = "2026-04-25",
     row: int = 1,
     column: int = 1,
+    period_kind: Optional[PeriodKind] = None,
 ) -> NormalizedFact:
     """One CARD-02 normalized fact, in base units, bound to a document and page."""
     identifier = f"nf_{document_id}_{metric}_{period_key}_{scope or 'X'}_{page}_{row}_{column}"
@@ -130,8 +131,11 @@ def _nf(
         currency="CNY",
         period_key=period_key,
         period_kind=(
-            PeriodKind.POINT_IN_TIME if metric in ("raw_price", "diluted_shares")
-            else PeriodKind.YTD_CUMULATIVE
+            period_kind
+            if period_kind is not None else (
+                PeriodKind.POINT_IN_TIME if metric in ("raw_price", "diluted_shares")
+                else PeriodKind.YTD_CUMULATIVE
+            )
         ),
         scope=Scope.coerce(scope) if scope else None,
         version=version,
@@ -153,6 +157,7 @@ def _claim(
     sentence: str = "",
     metric: Optional[str] = None,
     period: Optional[str] = "2025FY",
+    period_basis: Optional[str] = None,
     value: Optional[float] = None,
     value_literal: Optional[str] = None,
     unit: Optional[str] = None,
@@ -173,6 +178,7 @@ def _claim(
         metric=metric,
         metric_label=metric,
         period=period,
+        period_basis=period_basis,
         value=value,
         value_literal=value_literal,
         unit=unit,
@@ -686,6 +692,44 @@ class TestNoFalsePositives:
             scope=None, references=["DOC-A#p1"],
         )], facts)
         assert findings == []
+
+    def test_a_ttm_window_row_never_answers_an_as_filed_sentence(self):
+        """The window filters the comparison universe; it is not a preference.
+
+        One ``period_key`` now carries two legitimate candidates — the disclosed
+        figure and the TTM row (here a filing that reports 滚动十二个月). Matching
+        either one to a sentence that did not ask for it is the false pass v3.10
+        measured, so both directions are pinned: as-filed ↔ as-filed, TTM ↔ TTM.
+        """
+        facts = [
+            _nf("revenue", 1_100_000, row=1, column=1),
+            _nf("revenue", 1_500_000, row=1, column=2, period_kind=PeriodKind.TTM),
+        ]
+        as_filed = _run([_claim(
+            metric="revenue", value=150.0, value_literal="150", unit="万元",
+            references=["DOC-A#p1"],
+        )], facts)
+        ttm = _run([_claim(
+            metric="revenue", value=150.0, value_literal="150", unit="万元",
+            period_basis="TTM", references=["DOC-A#p1"],
+        )], facts)
+
+        assert _types(as_filed) == [CheckType.NUMERIC_ERROR.value]
+        assert ttm == []
+
+    def test_an_as_filed_figure_still_answers_a_ttm_sentence_that_quotes_it(self):
+        """The filter separates windows, it does not disable the checker.
+
+        「TTM 110 万元」 here quotes the *disclosed* figure, and no TTM row carries
+        it — so the sentence is judged, not waved through.
+        """
+        facts = [_nf("revenue", 1_100_000, column=1)]
+        findings = _run([_claim(
+            metric="revenue", value=110.0, value_literal="110", unit="万元",
+            period_basis="TTM", references=["DOC-A#p1"],
+        )], facts)
+
+        assert _types(findings) == [CheckType.MISSING_CITATION.value]
 
     def test_matching_any_disclosed_column_counts_as_correct(self):
         """Two disclosed columns of one figure is not a contradiction."""
@@ -1396,6 +1440,38 @@ class TestExtractors:
                           text="公司2025年实现营业收入150万元。"),
         ])
         assert outcome.claims[0].period == "2025FY"
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            ("公司2025年前三季度TTM营业收入为150万元。（来源：DOC-A#p1）", "TTM"),
+            ("公司滚动年度营业收入为150万元。（来源：DOC-A#p1）", "TTM"),
+            ("公司2025年营业收入过去十二个月合计150万元。（来源：DOC-A#p1）", "TTM"),
+            ("公司2025年营业收入为150万元。（来源：DOC-A#p1）", None),
+            # 单季 wording names a period no filing reports (canonical_period refuses
+            # Q2/Q3/Q4), so neither path may claim a window for it.
+            ("公司2025年第二季度单季营业收入为150万元。（来源：DOC-A#p1）", None),
+        ],
+    )
+    def test_both_extractors_read_the_window_from_the_words(self, text, expected):
+        """One window policy, shared through ``facts.period_basis_in_text``.
+
+        The model path takes it from the sentence, never from the model's own fields:
+        a window the model *claims* saw is exactly the kind of reading a model
+        invents, and a wrong window here silently condemns or blesses a figure.
+        """
+        sentence = DraftSentence(sentence_id="D#s1", document_id="D", text=text)
+        rule = extract_claims_rules([sentence])
+        payload = json.dumps({"claims": [{
+            "sentence_id": "D#s1", "sentence": text,
+            "metric_label": "营业收入", "period_label": "2025年",
+            "value_literal": "150", "unit": "万元", "source_reference": "DOC-A#p1",
+        }]}, ensure_ascii=False)
+        llm = asyncio.run(extract_claims([sentence], _ScriptedClient(payload)))
+
+        assert len(rule.claims) == 1 and len(llm.claims) == 1
+        assert rule.claims[0].period_basis == expected
+        assert llm.claims[0].period_basis == expected
 
     @pytest.mark.parametrize(
         "label,expected",

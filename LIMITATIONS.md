@@ -13,7 +13,7 @@
   独立 run**：上一轮结论只作为指代上下文重放，数字必须由本轮工具重新取证，否则 Validator
   判 `no_evidence` 并阻断。能力边界、21 个工具清单、阻断错误码全表与追问的三条硬约束见
   `docs/development/AGENT_CAPABILITY.md`。
-- Agent 答案的**散文数字审计是观测件，不是闸**（`src/cn/checker/answer_audit.py`，任务字段 `answer_audit`，恒 `blocking=False`）。它复用 CARD-05 的确定性规则（模型零参与、按作者所写位数的半个 ULP 容忍四舍五入），但事实库只含披露值，因此**正确的派生值与编造值读数相同**；表格行内的数字不参与审计。`error_findings > 0` 不等于答案有错，`== 0` 也不等于答案已核验。
+- Agent 答案的**散文数字审计是观测件，不是闸**（`src/cn/checker/answer_audit.py`，任务字段 `answer_audit`，恒 `blocking=False`）。它复用 CARD-05 的确定性规则（模型零参与、按作者所写位数的半个 ULP 容忍四舍五入）。v3.12 起事实库会带上引擎推得的全部 TTM 行，claim 与事实两端各带「期间口径」，所以**句子里写明 TTM 的正确派生值不再被误判**；但没写窗口的句子借用 TTM 值仍判 `numeric_error`，而其他派生形态（多期合计、比率、**单季**——`canonical_period` 不认 Q2/Q3/Q4，见 AGENT_CAPABILITY 第 7 行）与编造值读数仍然相同；表格行内的数字不参与审计（实测抽取数 0）。`error_findings > 0` 不等于答案有错，`== 0` 也不等于答案已核验；`derived_values_in_base == 0` 只说明这次推不出窗口行，那些句子读作「无法核验」。
 - dry-run/mock 指标不能作为真实模型效果；真实 LLM 输出仍可能随服务端模型版本变化。
 - 本地 JSON 任务与线程池适合单机 Demo，不是多实例生产任务队列。
 - 系统不执行交易、不连接券商账户、不提供个性化投资建议。

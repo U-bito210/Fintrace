@@ -1,8 +1,100 @@
 # CHANGELOG.md — 开发文档体系变更记录
 
-> 版本：v2.0 → … → v3.8 → v3.9 → v3.10 → **v3.11 同比也有了出口** ｜ 变更日期：2026-10-26
+> 版本：v2.0 → … → v3.9 → v3.10 → v3.11 → **v3.12 判定器认识「期间口径」了** ｜ 变更日期：2026-10-27
 
 ---
+
+## v3.12 派生窗口进了散文审计，而且是带口径进的（2026-10-27）—— 技术债 ⑦ 收尾
+
+### 一、这一轮做的是 v3.10 量完的那件事
+
+v3.10 的结论是：把引擎推出来的 TTM 行按 `(指标, 期间)` 塞进 `answer_audit` 的事实库，会把**误报换成
+假通过**，因为 claim 身上根本没有「期间口径」这个信息。正解写成一句话就是：**先给 claim 带口径，
+再按口径选事实**。本轮落这一句，不动判定模型的其他部分。
+
+### 二、口径两端各是谁负责
+
+- **句子那一端**：`facts.period_basis_in_text(text)`（词表 `PERIOD_BASIS_RES`）——`TTM`／滚动年度／
+  滚动十二个月／过去十二个月／最近四个季度／近四季 → `TTM`。规则抽取器和模型抽取器**共用这一个函数**：
+  模型路径的口径也是从原句读的，不吃模型自己报的字段，因为「模型声称看到的口径」正是它能编出来的东西。
+  两个抽取器各写一份迟早会对不上，而对不上的表现是给一句正确的草稿判 `period_error`。
+- **事实那一端**：`facts.derived_basis(...)` 读 `NormalizedFact.period_kind`（CARD-02 的枚举，文档管线
+  填的就是它）**或** 证据/快照记录的 `period_basis`（`evidence_bridge` 写的字符串），只认
+  `DERIVED_BASES` = {TTM, SINGLE_QUARTER, YOY}，其余（`2025FY`、`20259M_CUMULATIVE`、`YTD_CUMULATIVE`）
+  一律当披露值 —— 把普通披露当成另一种窗口会让它们从比较里消失。
+- **匹配那一端**：`FactIndex.candidates/primary/match` 多了一个 `basis`，它是**硬过滤**而不是偏好：
+  没写口径的句子只在披露值里比，写了 TTM 的句子只准命中 TTM 行。`absent` 的兜底 `expected` 也收在
+  同一口径内，免得给一句 TTM 草稿建议「改引九个月累计值」。
+
+判定侧五处查找按口径选事实：`index.match`、`period`/`scope` 的 counterpart 回查、同比复算的两端、
+估值倍数的分母。同比那一处最实：「TTM 营收同比增长 X%」原来会被拿**披露值**两端去除，算出一个作者
+从没问过的百分比再判他算术错。
+
+### 三、明确不做：单季
+
+不是不想，是句子里的期间解析不出来。实测 `resolve_period_label('2025Q2') -> (None, None)`
+——`canonical_period` 只收 Q1/H1/9M/FY（真实报表不单独披露 Q2，CARD-02 拒绝猜是对的），于是
+「2025年第二季度单季营收…」的期间被解析成 `2025FY`。给它标 `SINGLE_QUARTER` 就是拿 Q2 的数字去对
+年度行，把对的句子判成错的。所以词表里**只有 TTM**，理由写在那张表旁边；真要支持，改的是期间解析而不是这里。
+
+### 四、审计事实库怎么接引擎
+
+`answer_audit.derived_ttm_facts(payload, research_as_of=…)`：income 行、截止时点前、同一期间后者覆盖
+前者 —— 与闸门 `_derived_calculation_records` 同一条输入规则，走同一个 `FinancialPeriodEngine`。
+差别只在范围：**闸门只铸工具真回报过的那一行，审计知道引擎能推得的全部窗口行**，因为它的问题是
+「披露资料能否产出这个数字」，不是「这次运行有没有 surface 它」。全部行并不贵：真实快照 256 条
+statement 实测推得 200 条窗口行、耗时 1 ms（整次审计 19 ms），事实库 363 → 563 行。证据 ID 沿用
+`add_derived_periods` 的方案（多源行 `calc_ttm_{metric}_{period}`，年报自身即 TTM 的单源行沿用披露
+`fact_…` ID），不新造标识符。行的 `available_at` 取它消费过的最新披露时点。
+
+顺手补一个契约洞：`audit_answer` 号称 never raises，但事实库是在 `try` **外面**建的。现在移进去了，
+建库失败照样落 `audit_failed` 而不是抛给调用方。`envelope` 新增 `derived_values_in_base` 与
+`derivation_warnings`，推不出任何窗口行时多一条 caveat 明说 ——「没有 TTM 行」绝不能读成「已核验」。
+
+### 五、量到的东西
+
+`scripts/measure_prose_derived_phrasing.py` 现在打三段。合成夹具三段矩阵（TTM = 1,200 + 1,000 − 700
+= 1,500 亿）：
+
+| 事实库 | 写了 TTM 的正确句 | 没写口径却借这个值 |
+|---|---|---|
+| 仅披露值 | 无法核验 | `numeric_error` |
+| 披露 + 带口径 TTM（本轮） | 数值判定通过 | `numeric_error` |
+| 披露 + 不带口径 TTM（v3.10 陷阱） | 数值判定通过 | **只剩 warning —— 假通过** |
+
+第一栏那个「无法核验」本身就是 v3.12 的一半成果：v3.10 记录的是 `numeric_error` —— claim 一旦带上
+口径，事实库里没有该口径的行就**不再被拿来判错**，改判「无法核验」。不猜，也不放行。
+
+真实语料重放（本机 `output/` + `data/`，都不进 Git，读数由脚本自己打）：15 份可重放答案，
+`error_findings` 合计 **24 → 16**；曾判 `numeric_error` 的 (快照, 数字) 组合 15 个，打开窗口层后
+**6 个不再判错，且 6 个全部是「数值判定通过」而不是「转为无法核验」**，其余 9 个仍判 `numeric_error`
+（窗口层没放过它们）。那 6 个里就有 AGENT_CAPABILITY 第 6 行挂了两轮的那句 ——「TTM 口径营业收入
+5,217.32 亿元（报告口径，无独立 Evidence ID）」，2025FY + 2026H1 − 2025H1，算得对，原来被判错。
+
+CARD-05 合成 planted 基准**逐字不变**：22 claims，P/R/F1 `1.0000`，TP/FP/FN/TN `14 / 0 / 0 / 8`。
+不变是应该的，也值得说清为什么：那七份草稿的事实库全是解析出来的披露值，一份都没有窗口行，
+所以这个基准**测不到本轮新增的规则**。窗口规则的覆盖在
+`tests/test_cn_checker.py::TestNoFalsePositives::test_a_ttm_window_row_never_answers_an_as_filed_sentence`
+（`FactIndex` 层，用 CARD-02 的 `period_kind=TTM` 造一行窗口披露）和
+`tests/test_cn_answer_audit.py` 的 8 条新增（真引擎推出来的行、ID 与账本方案一致、截止时点、
+同期后者覆盖、三臂前后对照）。
+
+### 六、反向对照（monkeypatch 跑，不落文件）
+
+1. 把 `FactIndex.candidates` 里 `item.basis == basis` 这一条谓词摘掉（其余不动）：那句没写口径却借
+   TTM 值的句子从 `numeric_error` 变成**只剩引用提示** —— 假通过回来了，说明
+   `test_an_as_filed_sentence_cannot_borrow_the_ttm_row` 不是空断言。
+2. 把 `_find_period_basis` 恒返回 `None`（claim 不带口径）：正确的 TTM 句重新被判 `numeric_error`，
+   而「TTM 营收同比增长 10%」重新被判 `calculation_error`（拿披露两端算出 12.5% 去否掉作者问的东西）。
+
+验证：全量离线 **1865 passed / 0 failed / 3 deselected**。基线不是推算的：把本轮那六个文件
+`git stash` 掉、在同一台机器同一条命令下重跑全量得 **1850 passed**，再 pop 回来。逐文件对得上：
+`tests/test_cn_checker.py` 155 → 162（两窗口口径测试 + 一条 5 参数的双抽取器一致性测试），
+`tests/test_cn_answer_audit.py` 13 → 21（旧的 2 条「TTM 被读成披露值」测试被换掉，净 +8），
+1850 + 15 = 1865，没有测试被删除或跳过。CARD-05 planted 基准读数逐字不变（见上）；
+`tests/test_cn_derived_periods.py` 24 passed；smoke_workbench 23/23；上面所有窗口读数都由
+`scripts/measure_prose_derived_phrasing.py` 自己打印，不是手抄。
+
 
 ## v3.11 同比不再要模型自己除（2026-10-26）
 
@@ -61,9 +153,11 @@ v3.9 给了 TTM/单季工具出口，但 `answer_audit` 的事实库仍只有披
 1. **「2025年前三季度TTM营业收入为15,000.00亿元」→ claim 的期间是 `20259M`，TTM 字样整个丢失。**
    `DraftClaim` 没有期间口径字段，`check_report` 只按 (指标, 期间) 匹配 —— `period_basis` 在整个
    checker 里只出现在 `checker.py:793` 一处构造。所以审计是拿 TTM 数字去对披露值，正确 TTM 必被判错。
-2. **把 TTM 行按同名同期间塞进事实库，同一句立刻"通过"** —— 而那个值在本实验里是我编的。已由
+2. **把 TTM 行按同名同期间塞进事实库，同一句立刻"通过"** —— 而那个值在本实验里是我编的。当时由
    `tests/test_cn_answer_audit.py::test_widening_the_fact_base_by_period_key_would_produce_a_false_pass`
-   钉死：以后谁放宽这个键，这条断言先红。
+   钉死。**v3.12 这条守卫换了写法**：那个测试名已不存在，同一条防线现在由
+   `test_an_as_filed_sentence_cannot_borrow_the_ttm_row` 承担（没写口径的句子借 TTM 值 → 仍判
+   `numeric_error`），且矩阵里保留了「不带口径」那一臂作为活对照。
 3. **`滚动年度…` → 期间解析为 None**；**`截至2025年9月30日…过去十二个月合计…` → 期间被解析成 `2025FY`**
    （年份模式先命中）。即 `_PERIOD_RES` 不仅不认识 TTM，还会把 TTM 语句**归到错误期间**。
 4. **`同比增长23.46%` 走 growth 通路，审计本来就判得动**：夹具里 9M 同比真实是

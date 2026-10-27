@@ -183,6 +183,8 @@ class DraftClaim:
     metric: Optional[str] = None          # canonical metric key when recognised
     metric_label: Optional[str] = None    # the words actually used in the sentence
     period: Optional[str] = None          # canonical YYYYFY / YYYYQ1 / … when recognised
+    period_basis: Optional[str] = None    # derived window the sentence names (TTM/…);
+                                          # None = the sentence asks about an as-filed figure
     value: Optional[float] = None         # as written, in the declared unit
     value_literal: Optional[str] = None   # the digits as they appear (drives rounding tol.)
     unit: Optional[str] = None

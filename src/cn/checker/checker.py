@@ -551,6 +551,7 @@ def _value_findings(claim: DraftClaim, index: FactIndex) -> List[Finding]:
     value_base = float(claim.value) * scale
     outcome = index.match(
         metric, value_base, period_key=claim.period, scope=claim.scope,
+        basis=claim.period_basis,
         tolerance=_tolerance(claim, scale if declared_unit else None),
     )
 
@@ -629,7 +630,10 @@ def _finding_from_match(
 
     if outcome.kind == MatchKind.PERIOD.value:
         counterpart = (
-            index.primary(claim.metric, period_key=claim.period, scope=disclosure.scope)
+            index.primary(
+                claim.metric, period_key=claim.period, scope=disclosure.scope,
+                basis=claim.period_basis,
+            )
             if index is not None and disclosure is not None and disclosure.scope is not None
             and claim.metric and claim.period else None
         )
@@ -664,7 +668,8 @@ def _finding_from_match(
         counterpart = None
         if index is not None and claim.scope and claim.metric:
             counterpart = index.primary(
-                claim.metric, period_key=claim.period, scope=claim.scope
+                claim.metric, period_key=claim.period, scope=claim.scope,
+                basis=claim.period_basis,
             )
         if counterpart is not None:
             expected = f"{format_amount(counterpart.value, counterpart.unit)}" \
@@ -762,9 +767,13 @@ def _growth_findings(
     if not metric or not period_key:
         return []
 
-    current = index.primary(metric, period_key=period_key)
+    # Both ends inherit the sentence's window: a 「TTM 同比增长」 has to divide one
+    # TTM row by another, and reaching for the as-filed disclosures instead would
+    # recompute a different quantity and report the difference as the author's
+    # arithmetic error.
+    current = index.primary(metric, period_key=period_key, basis=claim.period_basis)
     previous_key = previous_year_key(period_key)
-    previous = index.primary(metric, period_key=previous_key)
+    previous = index.primary(metric, period_key=previous_key, basis=claim.period_basis)
     if current is None or previous is None:
         return [_finding(
             claim,
@@ -772,8 +781,9 @@ def _growth_findings(
             original=_original_text(claim),
             expected="无法核验",
             suggestion=(
-                f"事实库中缺少 {metric} 在 {period_key} 或 {previous_key} 的披露，"
-                "无法复算同比；请补充来源或删除该百分比。"
+                f"事实库中缺少 {metric} 在 {period_key} 或 {previous_key}"
+                + (f" 的 {claim.period_basis} 口径披露，" if claim.period_basis else " 的披露，")
+                + "无法复算同比；请补充来源或删除该百分比。"
             ),
             confidence=CONFIDENCE_BY_MATCH[MatchKind.UNVERIFIABLE.value],
             severity=Severity.WARNING,
@@ -790,7 +800,7 @@ def _growth_findings(
         previous_fact=previous,
         current_period=period_key,
         previous_period=previous_key,
-        period_basis="FY",
+        period_basis=claim.period_basis or "FY",
         scope=current.scope,
         version=current.version,
     )
@@ -973,7 +983,12 @@ def _multiple_findings(claim: DraftClaim, index: FactIndex) -> List[Finding]:
     if price is None:
         return []
     denominator_metric = "net_profit_parent" if kind == "pe" else "equity_parent"
-    denominator = index.primary(denominator_metric, period_key=claim.period)
+    # A 「TTM 市盈率」 divides by the TTM profit, not by the as-filed annual one; a
+    # sentence that names no window keeps the as-filed denominator it was judged
+    # against before.
+    denominator = index.primary(
+        denominator_metric, period_key=claim.period, basis=claim.period_basis
+    )
     if denominator is None or not denominator.value:
         return []
     shares = index.primary("diluted_shares")
