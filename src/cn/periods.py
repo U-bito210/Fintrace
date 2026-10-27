@@ -148,3 +148,42 @@ class FinancialPeriodEngine:
                     )
                 )
         return results
+
+
+def _newest(rows: List[DerivedPeriod]) -> Optional[DerivedPeriod]:
+    """Newest row by the newest filing it consumed, not by its own tag.
+
+    ``period_sort_key`` only understands as-filed tags (Q1/H1/9M/FY): a derived
+    Q2/Q3/Q4 label comes back as ``(0, 0, …)`` and would never win, so sorting on
+    ``fiscal_period`` silently pins the newest quarter to Q1 (measured in v3.9).
+    A derived row is only as current as its newest input.
+    """
+    if not rows:
+        return None
+    return max(rows, key=lambda row: max(period_sort_key(item) for item in row.source_periods))
+
+
+def latest_derived_rows(
+    statements: Iterable[FinancialStatement],
+) -> Tuple[Dict[str, Optional[DerivedPeriod]], List[str]]:
+    """The latest TTM and the latest single quarter of the income statement.
+
+    Shared by ``get_cn_financials`` and the research gate so that one quantity has
+    one definition, and therefore one evidence ID, on both sides of the boundary.
+    Income only: balance-sheet rows are stock values and the engine refuses to
+    difference them. Rows whose period tag this module cannot parse are filtered
+    out instead of being allowed to raise, matching
+    :func:`supports_period_engine`'s documented contract.
+    """
+    income = [
+        item for item in statements
+        if item.statement_type == "income" and supports_period_engine(item.fiscal_period)
+    ]
+    rows: Dict[str, Optional[DerivedPeriod]] = {
+        "ttm": _newest(FinancialPeriodEngine.derive_ttm(income, "income")),
+        "single_quarter": _newest(
+            FinancialPeriodEngine.derive_single_quarters(income, "income")
+        ),
+    }
+    warnings = [f"derivation_missing:{key}" for key, row in rows.items() if row is None]
+    return rows, warnings

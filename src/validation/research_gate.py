@@ -7,12 +7,15 @@ a deterministic financial conclusion at all. It never relies on model prose.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Optional
 
+from src.cn.domain import FinancialStatement
+from src.cn.evidence import EvidenceLedger
 from src.cn.industries import get_industry_code, is_financial_institution
+from src.cn.periods import latest_derived_rows
 from src.cn.research import ResearchState
 from src.validation.financial_validator import FinancialValidator, ValidationResult
 
@@ -285,10 +288,68 @@ def snapshot_evidence_records(
                         "available_at": available_at, "provider": "snapshot",
                     })
 
+        if (
+            trace.tool_name == "get_cn_financials"
+            and trace.arguments.get("include_derived")
+        ):
+            cutoff = str(trace.arguments.get("research_as_of") or state.research_as_of)
+            records.extend(_derived_calculation_records(
+                data,
+                snapshot_id=str(snapshot_payload.get("snapshot_id") or ""),
+                symbol=symbol, cutoff=cutoff, trusted_ids=trusted_ids,
+            ))
+
     # A report tool can expose price/financial evidence even though it has no
     # individual data-tool traces.  The loop above already handles that path.
     unique: Dict[str, Dict[str, Any]] = {record["evidence_id"]: record for record in records}
     return list(unique.values())
+
+
+def _derived_calculation_records(
+    data: Mapping[str, Any], *, snapshot_id: str, symbol: str, cutoff: str,
+    trusted_ids: set,
+) -> List[Dict[str, Any]]:
+    """Recompute the derived rows an ``ok`` call said it produced.
+
+    The gate never accepts a reported derived number.  It rebuilds the same chain
+    from the snapshot's own disclosed statements — via the very
+    :func:`src.cn.periods.latest_derived_rows` the tool calls, so both sides agree
+    on what "latest TTM" means — and keeps only records whose ID actually came back
+    on a trusted trace.  A tool payload that disagreed changes nothing here, and an
+    ID nobody returned is not evidence.
+
+    Only income rows enter the scratch ledger: those are the inputs a derived value
+    can have, and keying them by ``(statement_type, fiscal_period)`` makes an
+    ``EvidenceError`` about duplicate fact IDs unreachable inside validation.
+    """
+    indexed: Dict[str, FinancialStatement] = {}
+    for raw in data.get("statements", []):
+        if raw.get("statement_type") != "income":
+            continue
+        available_at = raw.get("available_at")
+        if available_at and str(available_at) > cutoff:
+            continue
+        # Last row wins, the same rule the fact loop above applies to colliding IDs.
+        indexed[str(raw.get("fiscal_period"))] = FinancialStatement(**raw)
+
+    ledger = EvidenceLedger(snapshot_id=snapshot_id)
+    for period, statement in indexed.items():
+        ledger.add_statement_facts(symbol=symbol, statement=statement, provider="snapshot")
+
+    rows, _warnings = latest_derived_rows(indexed.values())
+    for row in rows.values():
+        if row is None:
+            continue
+        source = indexed.get(str(row.source_periods[0]))
+        ledger.add_derived_periods(
+            symbol=symbol, rows=[row],
+            currency=str(getattr(source, "currency", "") or "CNY"),
+            unit=str(getattr(source, "unit", "") or "CNY"),
+        )
+    return [
+        asdict(record) for record in ledger.records()
+        if record.kind == "calculation" and record.evidence_id in trusted_ids
+    ]
 
 
 def _is_after(value: str, cutoff: str) -> bool:

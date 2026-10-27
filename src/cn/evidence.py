@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Dict, Iterable, List, Literal, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple
 
 from .domain import FinancialStatement, MarketBar
 
@@ -138,6 +138,105 @@ class EvidenceLedger:
                 source_url=statement.source_url,
             ))
         return created
+
+    def add_derived_periods(
+        self,
+        *,
+        symbol: str,
+        rows: Iterable[Any],
+        currency: str = "CNY",
+        unit: str = "CNY",
+    ) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """Mint re-derivable calculation records for engine-derived period rows.
+
+        ``rows`` are ``DerivedPeriod`` objects, duck-typed so this module never
+        imports the period engine. Each row's ``source_periods`` names the
+        disclosed statements the engine combined, so every value can be
+        recomputed from ``fact_…`` records already present in this ledger:
+
+        * one source period — an FY row is its own TTM; the disclosed fact *is*
+          the value, so no calculation record is minted.
+        * two source periods — ``subtract``: a single quarter is the cumulative
+          filing minus the prior one.
+        * three source periods — TTM = current + previous FY − previous same.
+          The ledger's ``subtract`` is first-minus-rest, so the leading addition
+          has to be materialised as its own subtotal first.
+
+        IDs match ``src/cn/report.py:100-112`` exactly, so one quantity has one
+        evidence ID whichever path produced it. A value whose inputs are missing
+        is skipped with a declared reason; it is never guessed.
+        """
+        created: List[Dict[str, Any]] = []
+        warnings: List[str] = []
+        flat = str(symbol).replace(".", "_")
+        for row in rows:
+            sources = tuple(row.source_periods)
+            basis_tag = "ttm" if row.period_basis == "TTM" else "sq"
+            for metric, value in row.values.items():
+                if value is None:
+                    continue
+                fact_ids = [f"fact_{flat}_{metric}_{period}" for period in sources]
+                missing = [item for item in fact_ids if item not in self._records]
+                if missing:
+                    warnings.append(f"derived_skipped:{metric}:{row.fiscal_period}")
+                    continue
+                if len(fact_ids) == 1:
+                    created.append({
+                        "metric": metric, "value": float(value),
+                        "fiscal_period": row.fiscal_period, "period_basis": row.period_basis,
+                        "calculation_id": None, "value_evidence_id": fact_ids[0],
+                        "input_ids": [fact_ids[0]], "source_periods": list(sources),
+                    })
+                    continue
+                calculation_id = f"calc_{basis_tag}_{metric}_{row.fiscal_period}"
+                input_ids = list(fact_ids)
+                if len(fact_ids) == 3:
+                    subtotal_id = f"calc_{basis_tag}_{metric}_subtotal_{row.fiscal_period}"
+                    subtotal = self._records[fact_ids[0]].value + self._records[fact_ids[1]].value
+                    self._ensure_derived_calculation(
+                        evidence_id=subtotal_id, symbol=symbol, metric=f"{metric}_{basis_tag}_subtotal",
+                        value=subtotal, currency=currency, unit=unit, operation="add",
+                        input_ids=fact_ids[:2], fiscal_period=row.fiscal_period,
+                        period_basis=row.period_basis, warnings=warnings,
+                    )
+                    input_ids = [subtotal_id, fact_ids[2]]
+                self._ensure_derived_calculation(
+                    evidence_id=calculation_id, symbol=symbol, metric=f"{metric}_{basis_tag}",
+                    value=float(value), currency=currency, unit=unit,
+                    operation="subtract", input_ids=input_ids,
+                    fiscal_period=row.fiscal_period, period_basis=row.period_basis,
+                    warnings=warnings,
+                )
+                created.append({
+                    "metric": metric, "value": float(value),
+                    "fiscal_period": row.fiscal_period, "period_basis": row.period_basis,
+                    "calculation_id": calculation_id, "value_evidence_id": calculation_id,
+                    "input_ids": input_ids, "source_periods": list(sources),
+                })
+        return created, warnings
+
+    def _ensure_derived_calculation(
+        self, *, evidence_id: str, symbol: str, metric: str, value: float,
+        currency: str, unit: str, operation: Operation, input_ids: Iterable[str],
+        fiscal_period: Optional[str], period_basis: Optional[str], warnings: List[str],
+    ) -> None:
+        """Add the record, or reuse an identical one already in the ledger.
+
+        A same-ID-different-value collision is reported, not overwritten: two
+        derivations of one quantity must agree, and silently replacing the first
+        would hide the disagreement.
+        """
+        existing = self._records.get(evidence_id)
+        if existing is not None:
+            if abs(existing.value - value) <= 1e-9 * max(1.0, abs(value)):
+                return
+            warnings.append(f"derived_conflict:{evidence_id}")
+            return
+        self.add_calculation(
+            evidence_id=evidence_id, symbol=str(symbol), metric=metric, value=value,
+            currency=currency, unit=unit, operation=operation, input_ids=input_ids,
+            fiscal_period=fiscal_period, period_basis=period_basis,
+        )
 
     def add_market_bar_facts(self, *, symbol: str, bar: MarketBar, provider: str) -> List[EvidenceRecord]:
         if bar.adjustment != "RAW":

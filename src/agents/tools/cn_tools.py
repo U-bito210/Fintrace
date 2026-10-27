@@ -7,9 +7,10 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from src.cn.evidence import EvidenceLedger
+from src.cn.evidence import EvidenceError, EvidenceLedger
+from src.cn.periods import PeriodEngineError, latest_derived_rows
 from src.cn.providers.snapshot import SnapshotProvider
 from src.cn.peer_workflow import PeerCandidate, result_to_dict, select_peers, value_with_peers
 from src.cn.report import CnResearchReportBuilder
@@ -190,17 +191,30 @@ class GetCnPricesTool(_SnapshotTool):
 
 class GetCnFinancialsTool(_SnapshotTool):
     name = "get_cn_financials"
-    description = "Read A-share financial statements from the verified offline snapshot and return evidence IDs for each key value."
+    description = (
+        "Read A-share financial statements from the verified offline snapshot and return evidence IDs "
+        "for each key value. Set include_derived=true when you need TTM or single-quarter figures: "
+        "Python derives them from the disclosed cumulative filings and every derived value carries "
+        "its own calc_ evidence ID. Never compute TTM or a single quarter yourself."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "ticker": {"type": "string", "description": "Canonical A-share symbol, e.g. 600519.SH."},
             "research_as_of": {"type": "string", "description": "Optional ISO-8601 China-time research cutoff."},
+            "include_derived": {
+                "type": "boolean",
+                "description": (
+                    "Also return the latest TTM and the latest single quarter of the income statement, "
+                    "each with calc_ evidence IDs and the disclosed fact IDs it was built from. "
+                    "Disclosed as-filed rows are returned either way."
+                ),
+            },
         },
         "required": ["ticker"],
     }
 
-    async def execute(self, ticker: str, research_as_of: str = "") -> str:
+    async def execute(self, ticker: str, research_as_of: str = "", include_derived: bool = False) -> str:
         try:
             symbol = self._symbol(ticker)
             cutoff = research_as_of or self.snapshot._payload["research_as_of"]
@@ -208,9 +222,22 @@ class GetCnFinancialsTool(_SnapshotTool):
         except Exception as exc:
             return tool_error(str(exc), ticker=ticker)
         ledger = EvidenceLedger(snapshot_id=self.snapshot._payload["snapshot_id"])
-        facts = []
-        for statement in statements:
-            facts.extend(ledger.add_statement_facts(symbol=str(symbol), statement=statement, provider="snapshot"))
+        derived: Dict[str, Any] = {}
+        derived_warnings: List[str] = []
+        try:
+            facts = []
+            for statement in statements:
+                facts.extend(ledger.add_statement_facts(symbol=str(symbol), statement=statement, provider="snapshot"))
+            if include_derived:
+                derived, derived_warnings = _derive_latest_periods(statements, ledger, symbol=str(symbol))
+            validation = ledger.validate(research_as_of=cutoff)
+        except (EvidenceError, PeriodEngineError) as exc:
+            # A snapshot carrying two rows for the same period is a data defect,
+            # not a model error: say so in the envelope instead of raising.
+            return tool_error(str(exc), ticker=str(symbol))
+        calculation_ids = [
+            record.evidence_id for record in ledger.records() if record.kind == "calculation"
+        ]
         return tool_ok(
             ticker=str(symbol), snapshot_id=self.snapshot._payload["snapshot_id"], research_as_of=cutoff,
             statements=[{
@@ -218,9 +245,35 @@ class GetCnFinancialsTool(_SnapshotTool):
                 "period_basis": statement.period_basis, "published_at": statement.published_at,
                 "available_at": statement.available_at, "values": statement.values,
             } for statement in statements],
-            evidence_ids=[fact.evidence_id for fact in facts],
-            validation=ledger.validate(research_as_of=cutoff).valid,
+            evidence_ids=[fact.evidence_id for fact in facts] + calculation_ids,
+            derived=derived,
+            derivation_warnings=derived_warnings,
+            validation=validation.valid,
+            validation_errors=validation.errors,
         )
+
+
+def _derive_latest_periods(statements, ledger, *, symbol: str):
+    """Give derived figures a deterministic outlet instead of a prose one.
+
+    Row selection lives in :func:`src.cn.periods.latest_derived_rows`, shared with
+    the research gate so one quantity has one definition — and one evidence ID —
+    on both sides of the trust boundary.  The IDs follow
+    ``src/cn/report.py:100-112``; a value the disclosed filings cannot produce is
+    skipped with a declared reason, never guessed.
+
+    Whatever the ledger or engine rejects becomes a tool error envelope at the call
+    site, so it can never reach the model as a number.
+    """
+    rows, warnings = latest_derived_rows(statements)
+    buckets: Dict[str, Any] = {"ttm": [], "single_quarter": []}
+    for key, row in rows.items():
+        if row is None:
+            continue
+        created, row_warnings = ledger.add_derived_periods(symbol=symbol, rows=[row])
+        buckets[key] = created
+        warnings.extend(row_warnings)
+    return buckets, warnings
 
 
 class GenerateCnResearchReportTool(_SnapshotTool):

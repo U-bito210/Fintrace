@@ -12,8 +12,10 @@ actually wrote, so 「1688.38 亿元」 is not punished for rounding.
 * A correct figure gets flagged. 宁德时代 2026H1 的答案写「5,217.32 亿元」, which is
   ``2025FY + 2026H1 − 2025H1 = 521,732,161,000`` — a valid TTM. The fact base holds
   disclosures only, so a derived-but-correct number and a fabricated one look
-  identical here. Nothing in the Agent's tool set returns TTM, so prose arithmetic
-  is the only way the model can produce it.
+  identical here. As of v3.9 the Agent *can* obtain such a value from a tool
+  (``get_cn_financials(include_derived=True)`` mints ``calc_ttm_*`` / ``calc_sq_*``
+  records the ledger recomputes), but this audit still reads only the disclosed
+  statements, so the false positive is unchanged until it consults the same engine.
 * Figures inside Markdown tables are never extracted: the extractor needs a metric
   synonym, a number, and a unit word in the same sentence. Measured: 0 claims from
   five reports including real snapshots carrying 346–807 disclosures.
@@ -22,8 +24,9 @@ actually wrote, so 「1688.38 亿元」 is not punished for rounding.
   arbitrary disclosure — 1994FY in one measured case.
 
 So the envelope reports findings *and* what it could not see, and the caller must
-not treat a nonzero ``error_findings`` as a verdict. Fixing the derived-value gap
-is a separate change: the honest sequence is to instrument first, then decide.
+not treat a nonzero ``error_findings`` as a verdict. Closing the derived-value gap
+here means feeding ``facts_from_snapshot`` the engine's TTM/single-quarter rows,
+then re-measuring against the same corpus before anyone thinks about gating.
 """
 
 from __future__ import annotations
