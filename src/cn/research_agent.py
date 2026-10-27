@@ -190,10 +190,11 @@ class CnResearchAgent:
 
         is_openai_style = getattr(self.provider, "api_style", "openai") == "openai"
         tool_defs = self.registry.openai_defs() if is_openai_style else self.registry.anthropic_defs()
+        required_tools = tuple(self.gate_requirements.required_tools)
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt(
                 cutoff, resolved_symbol, has_history=bool(prior_turns),
-                required_tools=self.gate_requirements.required_tools)},
+                required_tools=required_tools)},
         ]
         # Earlier turns go in as plain text, never as tool results: replaying a
         # tool payload would let the model treat a previous run's numbers as if
@@ -207,6 +208,8 @@ class CnResearchAgent:
             if prompt_name == "cn_research_agent_preflight" and not resolved_symbol:
                 continue
             if prompt_name in ("cn_research_agent_followup", "cn_research_agent_history_turn") and not prior_turns:
+                continue
+            if prompt_name == "cn_research_agent_coverage" and not required_tools:
                 continue
             record_usage(prompt_name, self.model_name, self.temperature)
 
@@ -340,9 +343,10 @@ class CnResearchAgent:
 
         The pieces are separate prompts on purpose: the base never changes, the
         run context binds the cutoff, the pre-flight note appears only when
-        deterministic code already resolved the symbol, and the follow-up note
-        appears only on a continuation turn. Concatenation is assembly, not
-        prompt content, so it stays in Python.
+        deterministic code already resolved the symbol, the follow-up note
+        appears only on a continuation turn, and the coverage note appears only
+        when a composite request names required tools. Concatenation is
+        assembly, not prompt content, so it stays in Python.
         """
         preflight = ""
         if resolved_symbol:
@@ -353,11 +357,9 @@ class CnResearchAgent:
         context = render("cn_research_agent_run_context", cutoff=cutoff)
         coverage = ""
         if required_tools:
-            coverage = (
-                "\n\nEXECUTION COVERAGE: This composite request requires successful calls to "
-                + ", ".join(f"`{tool}`" for tool in required_tools)
-                + ". Decide the order yourself, but do not provide a final conclusion before every "
-                "required surface has a tool result. If one fails, explain the gap and let validation block it."
+            coverage = render(
+                "cn_research_agent_coverage",
+                required_tools=", ".join(f"`{tool}`" for tool in required_tools),
             )
         return f"{SYSTEM_PROMPT}\n\n{context}{preflight}{followup}{coverage}"
 

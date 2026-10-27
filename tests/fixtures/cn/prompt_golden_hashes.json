@@ -81,6 +81,16 @@
       "placeholders": [],
       "rendered_with": {}
     },
+    "cn_research_agent_coverage@1": {
+      "sha256": "df113894906d101d834da3a3c0db9ca589de746c6b238213b1f9b29b97353a7c",
+      "length": 265,
+      "placeholders": [
+        "required_tools"
+      ],
+      "rendered_with": {
+        "required_tools": "`get_cn_financials`, `get_cn_prices`"
+      }
+    },
     "cn_research_agent_followup@1": {
       "sha256": "6e1ec0eee06eda8ecd6badcd7f32fe8abae5a3cb1be2d95388239fb179fcb860",
       "length": 769,
@@ -150,6 +160,10 @@
     "cn_research_agent_base": {
       "sha256": "4a11c31378e2137163add78922bb868318fdf8023e871194be87d34f6af05cbb",
       "length": 510
+    },
+    "_research_system_coverage": {
+      "sha256": "e9e25c4418cdf57b951cb7e3a2f48e7f411f7068c20beb63ad6060000e8ca53c",
+      "length": 1152
     }
   }
 }

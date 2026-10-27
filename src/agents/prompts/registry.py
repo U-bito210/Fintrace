@@ -100,6 +100,8 @@ RUN_PROMPT_BUNDLES: Dict[str, Tuple[str, ...]] = {
         # ``record_usage`` still records only the prompts actually sent.
         "cn_research_agent_followup",
         "cn_research_agent_history_turn",
+        # Coverage note for composite requests — same conditional rule as above.
+        "cn_research_agent_coverage",
     ),
     "ablation": (
         "cn_ablation_agent_base",

@@ -49,6 +49,7 @@ SIGNATURE_PHRASES = (
     "你是A股复盘助手",
     "RUN CONTEXT: The fixed research cutoff is",
     "PRE-FLIGHT: deterministic code has already resolved the request",
+    "EXECUTION COVERAGE: This composite request requires successful calls to",
 )
 
 
@@ -122,6 +123,9 @@ def _composites() -> dict:
         "cn_research_agent_base": RESEARCH_BASE,
         "_research_system_no_preflight": CnResearchAgent._system_prompt(CUTOFF),
         "_research_system_preflight": CnResearchAgent._system_prompt(CUTOFF, RESOLVED_SYMBOL),
+        "_research_system_coverage": CnResearchAgent._system_prompt(
+            CUTOFF, RESOLVED_SYMBOL, required_tools=("get_cn_financials", "get_cn_prices")
+        ),
         "cn_ablation_agent_base": ABLATION_BASE,
         "_ablation_system": _ablation("agent_tools")._system_prompt(),
         "_ablation_direct_llm_system": direct.provider.seen[0][0]["content"],
@@ -193,6 +197,13 @@ def test_the_fragments_still_reconstruct_the_composites():
         "cn_research_agent_preflight", resolved_symbol=RESOLVED_SYMBOL
     )
     assert _render("cn_research_agent_preflight", resolved_symbol=RESOLVED_SYMBOL).startswith("\nPRE-FLIGHT: ")
+    coverage = _render(
+        "cn_research_agent_coverage", required_tools="`get_cn_financials`, `get_cn_prices`"
+    )
+    assert CnResearchAgent._system_prompt(
+        CUTOFF, RESOLVED_SYMBOL, required_tools=("get_cn_financials", "get_cn_prices")
+    ) == with_preflight + coverage
+    assert coverage.startswith("\nEXECUTION COVERAGE: ")
     ablation_system = _ablation("agent_tools")._system_prompt()
     assert ablation_system == f"{ABLATION_BASE}\n\n" + _render(
         "cn_ablation_agent_run_context", cutoff=CUTOFF

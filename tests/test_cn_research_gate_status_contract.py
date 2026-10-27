@@ -113,3 +113,61 @@ def test_tool_statuses_that_can_reach_the_gate_are_all_classified() -> None:
 
     unclassified = sorted(document_vocabulary - classified)
     assert not unclassified, f"文档层状态未被闸门分类，会被当成调用失败: {unclassified}"
+
+
+def _financials_replay(result_status: str):
+    """A real ``get_cn_financials`` call, replayed under a chosen status."""
+    import asyncio
+
+    from src.agents.tools.cn_tools import GetCnFinancialsTool
+    from src.cn.providers.snapshot import SnapshotProvider
+
+    provider = SnapshotProvider(FIXTURE)
+    payload = json.loads(asyncio.run(
+        GetCnFinancialsTool(provider).execute(
+            ticker="600519.SH", research_as_of=RESEARCH_AS_OF
+        )
+    ))
+    state = ResearchState.create(
+        query="读取财务报表", symbol="600519.SH", research_as_of=RESEARCH_AS_OF,
+    )
+    state.register_evidence(payload["evidence_ids"])
+    state.record_tool(
+        tool_name="get_cn_financials",
+        arguments={"ticker": "600519.SH", "research_as_of": RESEARCH_AS_OF},
+        started_at=RESEARCH_AS_OF, result_status=result_status, provider="snapshot",
+        evidence_ids=payload["evidence_ids"],
+    )
+    return state, payload["evidence_ids"]
+
+
+def test_evidence_reconstruction_trusts_ok_only_and_loses_nothing_today() -> None:
+    """``snapshot_evidence_records`` requires ``result_status == "ok"`` (research_gate.py:241).
+
+    Measured, not assumed: the three tools it reconstructs (``get_cn_prices`` /
+    ``get_cn_financials`` / ``generate_cn_research_report``) emit ``tool_ok`` or
+    ``tool_error`` and nothing else (cn_tools.py:159-262), so the filter drops no
+    real evidence today.  The test exists to make the coupling declared rather than
+    tacit — if one of those tools starts grading completeness, its evidence stops
+    reaching the Validator, and this is where that shows up.  Withholding is the
+    correct direction for a provenance adapter: it never invents records.
+
+    The two states differ in exactly one field, ``result_status``; the same IDs are
+    registered in both, so the delta below can only come from the status filter.
+    Note which line is load-bearing: widening the ``trusted_ids`` comprehension at
+    research_gate.py:226-231 on its own changes nothing observable (measured),
+    because the loop guard at :241 is what withholds the records.
+    """
+    from src.validation.research_gate import snapshot_evidence_records
+
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    ok_state, ok_ids = _financials_replay("ok")
+    partial_state, partial_ids = _financials_replay("partial")
+
+    assert partial_ids == ok_ids and set(partial_state.facts) >= set(ok_ids)
+    trusted = snapshot_evidence_records(payload, state=ok_state)
+    withheld = snapshot_evidence_records(payload, state=partial_state)
+
+    assert len(trusted) > 0, "夹具或重建逻辑变了：这条对照的前提（ok 能重建出证据）不再成立"
+    assert "revenue" in {record["metric"] for record in trusted}
+    assert withheld == []
