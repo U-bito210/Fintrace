@@ -415,73 +415,20 @@ DEMO_CASES = {
 }
 
 
-@st.cache_data(ttl=300, max_entries=32, show_spinner=False)
-def load_research(snapshot_id: str) -> tuple[dict, dict]:
-    """Load only versioned local data; the UI remains a presentation layer."""
-    snapshot = service.load_snapshot(snapshot_id)
-    summary = service.research_summary(snapshot_id)
-    return snapshot, summary
-
-
-@st.cache_data(ttl=10, max_entries=1, show_spinner=False)
-def cached_research_catalog() -> list[dict]:
-    """Avoid reopening every snapshot file on ordinary UI interactions.
-
-    The explicit refresh control clears this cache, so newly acquired local
-    snapshots remain immediately discoverable when the user asks for them.
-    """
-    return service.list_research()
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_market(snapshot_id: str, adjustment: str = "RAW") -> dict:
-    return service.research_market(snapshot_id, adjustment)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_financials(snapshot_id: str) -> dict:
-    return service.research_financials(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=128, show_spinner=False)
-def cached_research_financial_trends(snapshot_id: str, period_basis: str) -> dict:
-    return service.research_financial_trends(snapshot_id, period_basis)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_evidence(snapshot_id: str) -> dict:
-    return service.research_evidence(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_validation(snapshot_id: str) -> dict:
-    return service.research_validation(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_readiness(snapshot_id: str) -> dict:
-    return service.research_readiness(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_valuation(snapshot_id: str) -> dict:
-    return service.research_valuation(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_overview_insights(snapshot_id: str) -> dict:
-    return service.research_overview_insights(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_display_guardrails(snapshot_id: str) -> dict:
-    return service.research_display_guardrails(snapshot_id)
-
-
-@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def cached_research_trace(snapshot_id: str) -> dict:
-    return service.research_trace(snapshot_id)
-
+from workbench.data import (  # noqa: E402  (拆分出的数据层)
+    load_research,
+    cached_research_catalog,
+    cached_research_market,
+    cached_research_financials,
+    cached_research_financial_trends,
+    cached_research_evidence,
+    cached_research_validation,
+    cached_research_readiness,
+    cached_research_valuation,
+    cached_research_overview_insights,
+    cached_research_display_guardrails,
+    cached_research_trace,
+)
 
 def cn_money(value: float, unit: str = "亿元") -> str:
     divisor = 1e8 if unit == "亿元" else 1e4

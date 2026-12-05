@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKBENCH = ROOT / "workbench.py"
 STYLES = ROOT / "workbench" / "styles.py"
+DATA = ROOT / "workbench" / "data.py"
 
 
 def _tree(path: Path) -> ast.Module:
@@ -76,3 +77,25 @@ def test_entry_script_keeps_the_navigation_contract():
     }
     assert "NAVIGATION" in list_assignments
     assert "NAV_GROUPS" in list_assignments
+
+
+def test_data_layer_owns_the_cached_service_calls():
+    """``load_research`` 与 ``cached_*`` 住在 workbench/data.py，入口只 import。"""
+    entry_functions = _function_names(WORKBENCH)
+    assert "load_research" not in entry_functions
+    assert not {
+        name for name in entry_functions if name.startswith("cached_")
+    }, "cached_* 应住在 workbench/data.py"
+    imported = _imported_names(WORKBENCH)
+    assert ("workbench.data", "load_research") in imported
+    assert ("workbench.data", "cached_research_catalog") in imported
+
+
+def test_data_layer_only_talks_to_the_read_only_service():
+    functions = _function_names(DATA)
+    assert "load_research" in functions
+    assert len([name for name in functions if name.startswith("cached_")]) == 11
+    imported = _imported_names(DATA)
+    assert ("src.cn", "workbench_service") in imported or ("src.cn.workbench_service", "x") in imported
+    modules = {module for module, _name in imported}
+    assert "workbench" not in modules, "数据层不得反向 import 入口脚本"

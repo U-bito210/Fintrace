@@ -98,6 +98,7 @@ FinTrace-CN/
 ├── api.py                 版本化 FastAPI（研究 / 任务 / Agent / 每日复盘）
 ├── workbench.py           Streamlit 主入口（27 个页面；编排 + 页面函数）
 ├── workbench/styles.py     视觉层：调色板 / Plotly 模板 / 全局 CSS（从入口抽出）
+├── workbench/data.py       数据层：只读服务调用 + st.cache_data 缓存（从入口抽出）
 ├── conftest.py            把项目根加入 sys.path，保证 import src.* 可用
 ├── pytest.ini             只注册 integration marker；默认只跑离线
 ├── requirements.txt       运行依赖（Python 3.11）
@@ -328,10 +329,11 @@ FinTrace-CN/
 
 `demo/__init__.py` 是挂载入口，`demo/_shared.py` 是共用呈现助手。
 
-**拆分进度（2026-12-05）**：入口脚本的视觉层已抽成 `workbench/styles.py`（`APPLE_TOKENS` +
-`_plotly_template` + `style()`，约 1478 行），入口只 `from workbench.styles import ...`。
-`tests/test_workbench_split_guard.py` 用 AST 钉住「哪一层住在哪个文件」，防止抽出去的代码被塞回入口。
-下一批待抽：`cached_*` 服务包装 → 各页面函数按组迁入 `workbench/pages/`。
+**拆分进度（2026-12-05）**：入口脚本已抽出两层 —— `workbench/styles.py`（`APPLE_TOKENS` +
+`_plotly_template` + `style()`，1478 行）与 `workbench/data.py`（`load_research` + 11 个
+`cached_*` 服务包装，68 行），入口降到约 4020 行。`tests/test_workbench_split_guard.py`
+用 AST 钉住「哪一层住在哪个文件」，防止抽出去的代码被塞回入口。
+下一批待抽：各页面函数按导航分组迁入 `workbench/pages/`。
 
 **约定**：新增 Demo 页面**不要改 `workbench.py` 的既有页面函数**——它被测试断言为兼容契约；新页面加进 `workbench/demo/`，由挂载入口统一登记；`NAVIGATION` 的 27 项顺序是测试与深链的契约。
 
