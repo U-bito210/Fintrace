@@ -134,9 +134,15 @@ def _sensitivity_errors(
 
     for grid in grids:
         name = str(getattr(grid, "name", ""))
-        x_values = [float(item) for item in getattr(grid, "x_values", ()) or ()]
-        y_values = [float(item) for item in getattr(grid, "y_values", ()) or ()]
-        matrix = [[float(cell) for cell in row] for row in getattr(grid, "matrix", ()) or ()]
+        try:
+            x_values = [float(item) for item in getattr(grid, "x_values", ()) or ()]
+            y_values = [float(item) for item in getattr(grid, "y_values", ()) or ()]
+            matrix = [[float(cell) for cell in row] for row in getattr(grid, "matrix", ()) or ()]
+        except (TypeError, ValueError):
+            # 校验器"只报告不修复"，也**不允许**因为一份畸形矩阵而抛异常：
+            # 抛出去会让调用方拿到 traceback 而不是 errors，等于替它做了通过判定。
+            errors.append(f"sensitivity_values_not_numeric:{name}")
+            continue
         if len(matrix) != len(y_values) or any(len(row) != len(x_values) for row in matrix):
             errors.append(f"sensitivity_shape_mismatch:{name}")
             continue
