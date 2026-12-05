@@ -83,10 +83,12 @@
       再迁 landing（Hero / Problem / Workflow / FeatureCards / CaseStudy / Architecture /
       demo_cases / open_demo_case，含 DEMO_CASES 常量），入口降到 748 行。
       **拆分收工：5189 → 748 行（-86%）**，入口只剩导航、`main()` 与 import。
-- [x] **信任关键模块的覆盖率补强**（2026-12-05）：给 `validate_valuation` 的每个失败分支
-      写了 20 条 fake 用例，覆盖率 73% → **100%**；过程中发现并修掉一个真问题——
+- [x] **信任关键模块的覆盖率补强**（2026-12-05）：三个校验器按失败分支补用例——
+      `valuation_validator` 73% → **100%**、`conflict_validator` 78% → **100%**、
+      `acme_validator` 81% → **100%**（合计新增约 45 条用例）。过程中修掉一个真问题：
       敏感性矩阵含非数值格子时校验器会抛异常（等于替调用方做了通过判定），
-      现在改为返回 `sensitivity_values_not_numeric` 错误。
+      现在返回 `sensitivity_values_not_numeric`。下一批：`finfuzz_validator`（82%）、
+      `fragility_validator`（82%）。
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）
 - [ ] 任务队列 SQLite 化（当前本地 JSON + 线程池，适合单机 Demo）
