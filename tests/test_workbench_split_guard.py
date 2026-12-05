@@ -121,13 +121,29 @@ def test_ui_layer_keeps_the_route_tables():
     assert {"RESEARCH_NEXT_STEPS", "RESEARCH_ROUTE", "RESEARCH_ROUTE_STEP"} <= names
 
 
+def _migrated_pages() -> dict[str, str]:
+    """``workbench/pages/<module>.py`` 里与外层同名的页面函数 → 模块名。"""
+    pages: dict[str, str] = {}
+    for path in sorted((ROOT / "workbench" / "pages").glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        for name in _function_names(path):
+            if not name.startswith("_") and name != "render":
+                pages[name] = f"workbench.pages.{path.stem}"
+    return pages
+
+
 def test_migrated_pages_live_under_workbench_pages():
-    """第一批迁出的页面：入口不再定义它，而是从 workbench.pages 导入。"""
-    assert "daily_review" not in _function_names(WORKBENCH)
-    assert ("workbench.pages.daily_review", "daily_review") in _imported_names(WORKBENCH)
-    assert "daily_review" in _function_names(PAGES)
-    modules = {module for module, _name in _imported_names(PAGES)}
-    assert "workbench" not in modules, "页面模块不得 import 入口脚本"
+    """迁出的页面：入口不再定义它，而是从 workbench.pages 导入。"""
+    entry = _function_names(WORKBENCH)
+    imported = _imported_names(WORKBENCH)
+    pages = _migrated_pages()
+    assert pages, "至少要有一个迁出的页面"
+    for name, module in pages.items():
+        assert name not in entry, f"{name} 已迁出，入口不应再定义它"
+        assert (module, name) in imported, f"入口应从 {module} 导入 {name}"
+        page_modules = {each for each, _ in _imported_names(ROOT / "workbench" / "pages" / f"{module.split('.')[-1]}.py")}
+        assert "workbench" not in page_modules, "页面模块不得 import 入口脚本"
 
 
 def test_shared_render_helpers_moved_to_the_ui_layer():

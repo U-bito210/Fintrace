@@ -175,6 +175,8 @@ NAV_GROUPS = [
 # The sidebar tells the user where they are.  This local route tells them the
 # next meaningful research action, even when it lives in another module.
 from workbench.pages.daily_review import daily_review  # noqa: E402  (迁出的页面)
+from workbench.pages.trace import trace  # noqa: E402  (迁出的页面)
+from workbench.pages.evidence import evidence  # noqa: E402  (迁出的页面)
 from workbench.present import (  # noqa: E402  (拆分出的呈现助手)
     evidence_id,
     cn_money,
@@ -342,6 +344,7 @@ DEMO_CASES = {
 
 
 from workbench.data import (  # noqa: E402  (拆分出的数据层)
+    _trace_view,
     load_research,
     cached_research_catalog,
     cached_research_market,
@@ -1513,269 +1516,14 @@ def valuation_safe(snapshot: dict, metadata: dict) -> None:
     st.caption(f"同行（{peer['peer_count']} 家）：{names}。{confidence} 价格口径 {peer['price_basis']}，期间口径 {peer['period_basis']}；仅纳入同一行业和相近快照日期，不构成投资建议。")
 
 
-def evidence(snapshot: dict, metadata: dict) -> None:
-    evidence_result = cached_research_evidence(snapshot["snapshot_id"])
-    page_head(
-        "证据与校验 · Evidence Ledger",
-        "数据依据与检查",
-        f"EVIDENCE LEDGER · {len(evidence_result['records'])} 条",
-    )
-    validation = cached_research_validation(snapshot["snapshot_id"])
-    readiness = cached_research_readiness(snapshot["snapshot_id"])
-    records = evidence_result["records"]
-    checks = validation.get("checks", [])
-    status_labels = {"pass": "通过", "warning": "需要关注", "blocked": "数据不足"}
-    quality_label, _, quality_reason, _ = research_quality_copy(validation, readiness)
-    passed_count = sum(check.get("status") == "pass" for check in checks)
-    attention_count = sum(check.get("status") != "pass" for check in checks)
-    summary_columns = st.columns(4)
-    summary_columns[0].metric("研究质量", quality_label)
-    summary_columns[1].metric("数据依据", f"{len(records)} 项")
-    summary_columns[2].metric("数据检查", f"{passed_count} 项通过")
-    summary_columns[3].metric("需要关注", f"{attention_count} 项")
-    st.caption(f"研究质量说明：{quality_reason}")
-    attention = [check for check in checks if check.get("status") != "pass"]
-    if attention:
-        with st.container(border=True):
-            st.markdown(
-                '<div class="sechead"><h4>当前需要关注</h4>'
-                '<span class="tag">VALIDATOR · 非通过项</span></div>',
-                unsafe_allow_html=True,
-            )
-            for check in attention:
-                label = status_labels.get(check.get("status"), "未测量")
-                st.markdown(
-                    f"**{check.get('label', check.get('code', '检查项'))} · {label}**："
-                    f"{validation_check_copy(check)}"
-                )
-                if check.get("remediation"):
-                    st.caption(f"处理建议：{check['remediation']}")
-    else:
-        st.success("当前没有待处理的校验项；可以继续查看证据明细和计算依赖。")
-    filter_left, filter_middle, filter_right = st.columns([1, 1, 2])
-    with filter_left:
-        kind_filter = st.selectbox(
-            "证据类型", ["全部", "事实", "计算"],
-            key=f"evidence_kind_filter_{snapshot['snapshot_id']}",
-        )
-    with filter_middle:
-        status_options = ["全部"] + sorted({str(item.get("status", "")) for item in records})
-        status_filter = st.selectbox(
-            "证据状态", status_options,
-            key=f"evidence_status_filter_{snapshot['snapshot_id']}",
-        )
-    with filter_right:
-        metric_filter = st.text_input(
-            "指标筛选", placeholder="例如 revenue、market_cap、net_profit",
-            key=f"evidence_metric_filter_{snapshot['snapshot_id']}",
-        ).strip().lower()
-    filtered_records = [
-        item for item in records
-        if (kind_filter == "全部" or ("计算" if item["kind"] == "calculation" else "事实") == kind_filter)
-        and (status_filter == "全部" or str(item.get("status", "")) == status_filter)
-        and (not metric_filter or metric_filter in str(item.get("metric", "")).lower())
-    ]
-    st.caption(f"当前显示 {len(filtered_records)} / {len(records)} 条证据记录。")
-    rows = [{
-        "Evidence ID": item["evidence_id"], "类型": "计算" if item["kind"] == "calculation" else "事实",
-        "指标": item["metric"], "数值": item["value"], "单位": item["unit"],
-        "期间": item.get("period") or "—", "截止": item.get("published_at") or "—",
-        "来源": item["provider"],
-        "状态": EVIDENCE_STATUS_LABELS.get(item["status"], item["status"]),
-    } for item in filtered_records]
-    if not rows:
-        st.info("当前筛选条件没有匹配的证据记录；未隐藏原始数据，可清空筛选后继续查看。")
-        picked_id = None
-    else:
-        shown_rows = rows[:EVIDENCE_TABLE_ROWS]
-        st.markdown(_ledger_table_html(shown_rows), unsafe_allow_html=True)
-        if len(rows) > len(shown_rows):
-            st.caption(
-                f"上表列出前 {len(shown_rows)} / {len(rows)} 条；更后面的记录请收紧筛选，"
-                "或用下方 JSON 导出查看全部。"
-            )
-        # The dense table is read-only (same grammar as the overview ledger);
-        # row selection moves to a compact picker so the detail panel keeps its
-        # single entry point.  An id set elsewhere (e.g. an overview KPI chip)
-        # wins and syncs the picker whenever it is visible here.
-        ids_shown = [row["Evidence ID"] for row in shown_rows]
-        picker_key = f"evidence_detail_picker_{snapshot['snapshot_id']}"
-        incoming = st.session_state.get("selected_evidence_id")
-        if incoming in ids_shown:
-            st.session_state[picker_key] = incoming
-        row_by_id = {row["Evidence ID"]: row for row in shown_rows}
-
-        def _picker_label(evidence_id_value: str) -> str:
-            row = row_by_id.get(evidence_id_value, {})
-            return f"{evidence_id_value} · {row.get('指标', '')} · {row.get('期间', '')}"
-
-        picked_id = st.selectbox("选择证据查看详情", ids_shown, format_func=_picker_label, key=picker_key)
-        st.session_state["selected_evidence_id"] = picked_id
-    selected = next((item for item in filtered_records if item["evidence_id"] == picked_id), None)
-    if selected is not None:
-        with st.container(border=True):
-            st.markdown(f"#### 证据详情 · `{selected['evidence_id']}`")
-            detail_left, detail_right = st.columns(2)
-            detail_left.write({
-                "类型": selected["kind"], "指标": selected["metric"], "数值": selected["value"],
-                "单位": selected["unit"], "期间": selected.get("period"), "来源": selected["provider"],
-            })
-            detail_right.write({
-                "字段路径": selected.get("field_path"), "运算": selected.get("operation"),
-                "依赖 Evidence IDs": selected.get("input_ids", []), "披露时间": selected.get("published_at"),
-            })
-    elif picked_id is None:
-        st.info("清空筛选后，在上方台账选择证据查看字段路径或计算依赖；也可从研究总览点击关键指标证据。")
-    else:
-        st.info("在上方选择一条证据，查看字段路径或计算依赖；也可从研究总览点击关键指标证据。")
-    validation_export = {
-        "snapshot_id": snapshot["snapshot_id"],
-        "research_as_of": validation["research_as_of"],
-        "provider": snapshot.get("provider", "snapshot"),
-        "validation": validation,
-        "evidence_records": records,
-        "dependency_graph": evidence_result["dependency_graph"],
-    }
-    st.download_button(
-        "下载全部证据与校验材料（JSON）",
-        json.dumps(validation_export, ensure_ascii=False, indent=2),
-        f"{snapshot['symbol']}_evidence_validation.json",
-        "application/json",
-        icon=":material/download:",
-    )
-    if validation["status"] == "blocked":
-        st.error("当前存在关键缺口，系统不会输出确定性结论或研究报告。请按下方阻断项补齐数据后重跑。")
-    elif validation["status"] == "warning":
-        st.warning("基础证据和关键输入已通过；当前可阅读全部已验证材料与生成基础研究报告。黄色项表示研究范围受限，例如不能据此给出同行估值结论，并不等于已展示的事实数据不可信。")
-    else:
-        st.success("该快照的证据、关键输入和研究范围均满足当前研究要求，可生成完整研究交付。")
-
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            '<div class="sechead"><h4>计算依赖</h4>'
-            '<span class="tag">DEPENDENCY · 计算项</span></div>',
-            unsafe_allow_html=True,
-        )
-        graph = evidence_result["dependency_graph"]
-        if graph["edges"]:
-            st.graphviz_chart(dependency_graph_dot(graph))
-        else:
-            st.info("当前证据集中没有计算依赖关系。")
-    with right:
-        st.markdown(
-            '<div class="sechead"><h4>数据检查详情</h4>'
-            '<span class="tag">VALIDATOR · 逐项</span></div>',
-            unsafe_allow_html=True,
-        )
-        for check in validation["checks"]:
-            if check["status"] == "pass":
-                message = f"**{check['label']}** — 已通过：{validation_check_copy(check)}"
-            elif check["status"] == "warning":
-                message = (
-                    f"**{check['label']}** — 需要关注：{validation_check_copy(check)}\n\n"
-                    f"当前影响：不阻断已验证事实和基础报告；涉及该项的扩展结论会降级或不展示。\n\n"
-                    f"如需扩展范围：{check['remediation']}"
-                )
-            else:
-                message = (
-                    f"**{check['label']}** — 数据不足：{validation_check_copy(check)}\n\n"
-                    f"需要处理：{check['remediation']}"
-                )
-            if check["status"] == "pass":
-                st.success(message)
-            elif check["status"] == "warning":
-                st.warning(message)
-            else:
-                st.error(message)
-        st.caption(f"当前数据版本的研究截止时间：{validation['research_as_of']}")
-
-
-def _trace_view(snapshot_id: str) -> dict:
-    """Normalise the persisted execution trace for the overview and the full page.
-
-    Only recorded events are ever returned: a real Agent task stream wins over
-    the generic task transitions, and a snapshot without persisted events stays
-    explicitly unavailable instead of being handed a fabricated success list.
-    A single source here keeps the overview summary and the dedicated trace page
-    from drifting apart.
-    """
-    result = cached_research_trace(snapshot_id)
-    view = {
-        "available": bool(result["available"]), "steps": [], "tool_trace": [],
-        "task_id": result.get("task_id"), "trace_id": result.get("trace_id"),
-        "model": result.get("model"), "prompt_version": result.get("prompt_version"),
-        "caption": None,
-    }
-    if not view["available"]:
-        return view
-    task_id = result.get("task_id")
-    if task_id:
-        try:
-            agent_task = agent_service.get_agent_task(task_id)
-            stream = agent_service.agent_task_events(task_id)
-        except KeyError:
-            agent_task = None
-            stream = None
-        if agent_task is not None and stream is not None:
-            view["caption"] = (
-                f"任务 {task_id} · 模型 {agent_task.get('model_name') or '未记录'} · "
-                f"状态 {agent_task.get('status') or '未记录'}"
-            )
-            for index, event in enumerate(stream["events"], start=1):
-                # Recorded details and tool payloads are data, never markup:
-                # everything is escaped before it reaches raw HTML.
-                detail = f"{event.get('timestamp') or '—'} · {event.get('detail') or '—'}"
-                cites = " ".join(
-                    f'<span class="cite">[{escape(str(item))}]</span>'
-                    for item in ((event.get("metadata") or {}).get("evidence_ids") or [])
-                )
-                view["steps"].append({
-                    "no": f"{index:02d}",
-                    "title": escape(str(event.get("event", "unknown"))),
-                    "detail": f"{escape(detail)}{' ' + cites if cites else ''}",
-                    "status": escape(str(event.get("status", "unknown"))),
-                })
-            view["tool_trace"] = stream.get("tool_trace") or []
-            return view
-    view["caption"] = (
-        f"任务 {result['task_id']} · Trace {result['trace_id']} · "
-        f"模型 {result.get('model') or '未记录'} · Prompt {result.get('prompt_version') or '未记录'}"
-    )
-    for index, event in enumerate(result["events"], start=1):
-        cites = " ".join(
-            f'<span class="cite">[{escape(str(item))}]</span>'
-            for item in (event.get("evidence_ids") or [])
-        )
-        view["steps"].append({
-            "no": f"{index:02d}",
-            "title": escape(str(event["event"])),
-            "detail": f"{escape(str(event['at']))} · {escape(str(event['detail']))}{' ' + cites if cites else ''}",
-            "status": escape(str(event["status"])),
-        })
-    return view
 
 
 
 
 
 
-def trace(snapshot: dict) -> None:
-    """Render only persisted task events; legacy snapshots remain explicitly empty."""
-    view = _trace_view(snapshot["snapshot_id"])
-    page_head(
-        "Agent 执行轨迹 · 只回放已记录事件",
-        "AI 分析过程",
-        f"TRACE · {len(view['steps'])} 步" if view["available"] else "TRACE · 无已记录事件",
-    )
-    if not view["available"]:
-        st.info("该快照没有已持久化的执行轨迹；不会补造成功步骤。")
-        return
-    st.caption(view["caption"])
-    st.markdown(_trace_steps_html(view["steps"]), unsafe_allow_html=True)
-    if view["tool_trace"]:
-        with st.expander("工具调用明细", expanded=False):
-            st.dataframe(view["tool_trace"], width="stretch", hide_index=True)
+
+
 
 
 def _report_candidates(snapshot: dict) -> list[Path]:

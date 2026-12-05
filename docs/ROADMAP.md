@@ -63,7 +63,8 @@
       入口降到 3939 行；进而把「每日复盘」整页（371 行）迁入 `workbench/pages/daily_review.py`，
       两个共用渲染助手移入 `workbench/ui.py`；随后把 14 个纯格式化助手（`cn_money`、
       `evidence_id`、标签与小组件）移入 `workbench/present.py`，入口降到 3350 行；
-      守卫 10 条，冒烟 27/27，全量 1913 passed。下一批：其余页面按导航分组继续迁。
+      守卫 10 条，冒烟 27/27。再迁出 trace 与 evidence 两页（`_trace_view` 移入数据层，
+      供 overview 复用），入口降到 3098 行。下一批：先把它俩依赖的共用助手归位，再迁 overview。
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）
 - [ ] 任务队列 SQLite 化（当前本地 JSON + 线程池，适合单机 Demo）

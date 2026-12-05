@@ -101,7 +101,7 @@ FinTrace-CN/
 ├── workbench/data.py       数据层：只读服务调用 + st.cache_data 缓存（从入口抽出）
 ├── workbench/ui.py         页面外框层：页头 / 研究路径条 / 跨模块入口（从入口抽出）
 ├── workbench/present.py    呈现助手：格式化 / 标签 / 小组件（从入口抽出）
-├── workbench/pages/        迁出的页面模块（首个子模块：daily_review.py）
+├── workbench/pages/        迁出的页面模块（daily_review / trace / evidence）
 ├── conftest.py            把项目根加入 sys.path，保证 import src.* 可用
 ├── pytest.ini             只注册 integration marker；默认只跑离线
 ├── requirements.txt       运行依赖（Python 3.11）
@@ -129,7 +129,7 @@ FinTrace-CN/
 | **`README.md`** | 对外介绍：四层边界、已实现能力清单、架构 mermaid 图、5 分钟运行、API 列表、Docker、测试命令、数据边界、项目来源与二次开发边界。 |
 | **`ARCHITECTURE.md`** | 36 行的精华版架构：核心组件表（领域/Provider/工具/可靠性/Agent 状态/评测）+ 信任边界 + 离线执行 + 审计工件。 |
 | **`api.py`** | FastAPI 应用。所有响应走统一信封 `status: ok\|error` + `data` + `meta` + `error`，`meta` 里必须保留 `snapshot_id`、`provider`、`research_as_of`、`evidence_ids`、`validation_status`。路由清单见第 11 节。 |
-| **`workbench.py`** | Streamlit 主入口，约 3350 行（视觉层已抽到 `workbench/styles.py`，见第 8 节）。包含导航分组 `NAV_GROUPS`、`NAVIGATION`（27 页的兼容契约，测试会断言）、样式、以及"研究分析 / 证据与交付 / 任务与评测"各页面的渲染函数。**新增 Demo 页面不要写在这里**，见第 8 节。 |
+| **`workbench.py`** | Streamlit 主入口，约 3100 行（视觉层已抽到 `workbench/styles.py`，见第 8 节）。包含导航分组 `NAV_GROUPS`、`NAVIGATION`（27 页的兼容契约，测试会断言）、样式、以及"研究分析 / 证据与交付 / 任务与评测"各页面的渲染函数。**新增 Demo 页面不要写在这里**，见第 8 节。 |
 | **`conftest.py`** | 只有一件事：把项目根塞进 `sys.path`，让离线测试里 `import src.*` 一定成立。 |
 | **`pytest.ini`** | 只注册 `integration` marker，`asyncio_mode = strict`。默认 `pytest -q` 就是**零成本离线**。 |
 | **`requirements.txt`** | 关键依赖：`openai`/`anthropic`（模型客户端）、`pandas`、`tushare`、`akshare`、`fastapi`/`uvicorn`、`streamlit`/`plotly`、`jieba`（CARD-06 分词，**缺失时自动降级**到确定性空白+CJK 二元切分，离线测试仍可跑）、`reportlab`+`pdfplumber`（PDF fixture 生成与解析）。 |
@@ -335,7 +335,7 @@ FinTrace-CN/
 **拆分进度（2026-12-05）**：入口脚本已抽出三层 —— `workbench/styles.py`（`APPLE_TOKENS` +
 `_plotly_template` + `style()`，1478 行）、`workbench/data.py`（`load_research` + 11 个
 `cached_*`，68 行）、`workbench/ui.py`（页头 / 研究路径条 / 跨模块入口，约 140 行），入口降到
-约 3350 行；`workbench/pages/daily_review.py` 是第一个迁出的页面（371 行），14 个纯格式化助手
+约 3100 行；已迁出三个页面：daily_review（371 行）、trace、evidence，14 个纯格式化助手
 移入 `workbench/present.py`，渲染助手
 `_trace_steps_html` / `_ledger_table_html` 移入 `workbench/ui.py`。
 `tests/test_workbench_split_guard.py` 用 AST 钉住「哪一层住在哪个文件」（10 条），

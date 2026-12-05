@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import streamlit as st
 
+from html import escape
+
+from src.cn import agent_service
 from src.cn import workbench_service as service
 
 
@@ -82,3 +85,66 @@ def cached_research_trace(snapshot_id: str) -> dict:
     return service.research_trace(snapshot_id)
 
 
+def _trace_view(snapshot_id: str) -> dict:
+    """Normalise the persisted execution trace for the overview and the full page.
+
+    Only recorded events are ever returned: a real Agent task stream wins over
+    the generic task transitions, and a snapshot without persisted events stays
+    explicitly unavailable instead of being handed a fabricated success list.
+    A single source here keeps the overview summary and the dedicated trace page
+    from drifting apart.
+    """
+    result = cached_research_trace(snapshot_id)
+    view = {
+        "available": bool(result["available"]), "steps": [], "tool_trace": [],
+        "task_id": result.get("task_id"), "trace_id": result.get("trace_id"),
+        "model": result.get("model"), "prompt_version": result.get("prompt_version"),
+        "caption": None,
+    }
+    if not view["available"]:
+        return view
+    task_id = result.get("task_id")
+    if task_id:
+        try:
+            agent_task = agent_service.get_agent_task(task_id)
+            stream = agent_service.agent_task_events(task_id)
+        except KeyError:
+            agent_task = None
+            stream = None
+        if agent_task is not None and stream is not None:
+            view["caption"] = (
+                f"任务 {task_id} · 模型 {agent_task.get('model_name') or '未记录'} · "
+                f"状态 {agent_task.get('status') or '未记录'}"
+            )
+            for index, event in enumerate(stream["events"], start=1):
+                # Recorded details and tool payloads are data, never markup:
+                # everything is escaped before it reaches raw HTML.
+                detail = f"{event.get('timestamp') or '—'} · {event.get('detail') or '—'}"
+                cites = " ".join(
+                    f'<span class="cite">[{escape(str(item))}]</span>'
+                    for item in ((event.get("metadata") or {}).get("evidence_ids") or [])
+                )
+                view["steps"].append({
+                    "no": f"{index:02d}",
+                    "title": escape(str(event.get("event", "unknown"))),
+                    "detail": f"{escape(detail)}{' ' + cites if cites else ''}",
+                    "status": escape(str(event.get("status", "unknown"))),
+                })
+            view["tool_trace"] = stream.get("tool_trace") or []
+            return view
+    view["caption"] = (
+        f"任务 {result['task_id']} · Trace {result['trace_id']} · "
+        f"模型 {result.get('model') or '未记录'} · Prompt {result.get('prompt_version') or '未记录'}"
+    )
+    for index, event in enumerate(result["events"], start=1):
+        cites = " ".join(
+            f'<span class="cite">[{escape(str(item))}]</span>'
+            for item in (event.get("evidence_ids") or [])
+        )
+        view["steps"].append({
+            "no": f"{index:02d}",
+            "title": escape(str(event["event"])),
+            "detail": f"{escape(str(event['at']))} · {escape(str(event['detail']))}{' ' + cites if cites else ''}",
+            "status": escape(str(event["status"])),
+        })
+    return view
