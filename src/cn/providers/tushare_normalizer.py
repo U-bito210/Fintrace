@@ -6,6 +6,7 @@ period, disclosure-time, and revision rules.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Dict, Iterable, Mapping, Optional
 
 from ..domain import CompanyProfile, FinancialStatement, MarketBar
@@ -156,6 +157,26 @@ def normalize_statements(
             )
             key = (statement_type, end_date)
             previous = statements_by_period.get(key)
-            if previous is None or (statement.available_at or "") >= (previous.available_at or ""):
+            if previous is None:
                 statements_by_period[key] = statement
+            elif (statement.available_at or "") >= (previous.available_at or ""):
+                # A provider may return the same ``(end_date, report_type)`` twice —
+                # Tushare does for quarterly balance sheets — and the later duplicate
+                # is not necessarily the more complete one.  On 600519's 2026Q3 the
+                # second row states the same report date and a NULL ``total_share``
+                # while the first carries the share count; taking "last row wins"
+                # wholesale dropped the count, the engine fell back to H1 shares, and
+                # every peer comparison reported ``financial_period_mismatch``.
+                #
+                # The later row still wins on every field it actually states; fields
+                # it omits are inherited from the earlier duplicate.
+                merged = {
+                    name: (
+                        statement.values.get(name)
+                        if statement.values.get(name) is not None
+                        else previous.values.get(name)
+                    )
+                    for name in {*statement.values, *previous.values}
+                }
+                statements_by_period[key] = replace(statement, values=merged)
     return list(statements_by_period.values())

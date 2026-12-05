@@ -450,7 +450,7 @@ GET  /api/evaluations | /api/evaluations/{evaluation_id:path}
 
 ```
 data/
-├── snapshots/cn/          <SYMBOL>_<YYYYMMDD>_tushare_v1.json  ← 版本化离线快照（当前 128 只 @20260923）
+├── snapshots/cn/          <SYMBOL>_<YYYYMMDD>_tushare_v1.json  ← 版本化离线快照（128 只 @20260923；另有 5 只食品饮料 @20261204 的新鲜度样本）
 │                          <SYMBOL>_illustrative_demo_v1.json   ← 演示快照
 ├── snapshots/market/      每日复盘快照
 ├── provider_probes/cn0/   Tushare 探针原始产物（6 个 CSV/标的）
@@ -463,6 +463,7 @@ output/                    报告 .md/.json、快照质量清单、评测与消�
 
 - **bars 按降序（新→旧）存储**，是 provider 的原始顺序，`test_cn_tushare_provider` 会断言 `bars[0]` 是最新日期——**不要"修正"成升序**；
 - **同行快照必须一起建**：`research_peer_valuation` 只保留 `research_as_of` 相差 ≤3 天的快照，所以给某只股票建快照后，它同行业的同行也必须用**同一研究截止日**建，否则 `peer_count = 0`。
+- **刷新到新 Research_as_of**：`python scripts/build_cn_universe.py --start-date 20261101 --end-date 20261204 --research-as-of 2026-12-04T23:00:00+08:00 --only 600519.SH --only ...`。2026-12-05 实测：5 只食品饮料（茅台 + 4 个 L1_01 同行）@20261204，`research_peer_valuation` 得到 `peer_count = 4`、PE 中位数 22.73，Validator 通过，说明新日期的快照可以直接进主链。**这一步也带出过一个真 bug**：Tushare 对同一报告期会返回两行，后一行可能缺 `total_share`，旧规则「后一行整行覆盖」把股本删了，导致所有同行比对判 `financial_period_mismatch`；现已改成「后一行只在它确实写了的字段上覆盖」（`tushare_normalizer.normalize_statements`，回归在 `tests/test_cn_tushare_normalizer.py`）。
 
 ---
 
