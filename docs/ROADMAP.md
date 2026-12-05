@@ -22,10 +22,13 @@
 - [ ] **旧夹具里的未来披露**：7 份 `@20260810/@20260813` 快照存着 `available_at` 晚于截止日的
       2026H1 三张表。运行时被 provider 过滤，不构成未来函数，但文件本身不干净。
       验收：重建这 7 份夹具后审计不再报 `future_statements_present`，且相关测试读数不变。
-- [ ] **CI 偶发失败**：同一套步骤在「Run offline regression suite」上分别红过 3.11、3.13、3.14
-      各一次，紧接着的重跑三个版本全绿；本机干净 clone / 干净 venv 均复现不出。已接入
-      `pytest-github-actions-annotate-failures`，失败用例会写进 annotations，下次红时按用例名定位。
-      定位前 3.14 暂不进矩阵（本机 3.14.7 全量 1874 passed）。
+- [~] **CI 偶发失败**：annotations 首次定位到具体用例 ——
+      `tests/test_agent_research_api.py::test_agent_research_response_hides_secrets_and_paths`
+      报 `JSONDecodeError`（拿到的是空 body）。已做两件事：
+      ① API 增加兜底异常处理，任何未预期异常也返回统一信封（500 + `INTERNAL_ERROR`，不回显内部细节），
+      500 路径不再出现空 body；② 该用例先断言状态码与 body 再解析 JSON，失败时能直接看到实际响应。
+      待观察：下一次 CI 是否还红；若仍红，annotations 会带上断言里的实际响应文本。
+      3.14 仍暂不进矩阵（本机 3.14.7 全量通过）。
 - [ ] **Real 层基准**（CARD-11 的 Real/Holdout 目前恒 `TARGET / TO BE MEASURED`）
   验收：`scripts/fetch_benchmark_real.py` 采集到可授权的真实材料并产出读数；不能采集就明确写"未采集"。
 

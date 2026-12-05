@@ -116,6 +116,8 @@ def test_agent_research_response_hides_secrets_and_paths(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
 
     created = client.post("/api/agent/research", json=PAYLOAD)
+    # 先断言状态码与 body：失败时直接看到实际响应，而不是一句 JSONDecodeError。
+    assert created.status_code == 202, created.text
     task_id = created.json()["data"]["task_id"]
 
     for url in (f"/api/agent/research/{task_id}", f"/api/agent/research/{task_id}/trace"):
@@ -134,3 +136,24 @@ def test_agent_research_unknown_task_returns_404(monkeypatch):
     response = client.get("/api/agent/research/does-not-exist")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "TASK_NOT_FOUND"
+
+
+def test_unexpected_error_still_returns_the_envelope(monkeypatch):
+    """未处理异常也必须走统一信封：status=error，且不泄露内部细节。"""
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("secret token=abc123 path=C:\\private\\x")
+
+    monkeypatch.setattr(api.service, "research_summary", _boom)
+    # raise_server_exceptions=False：TestClient 默认会把异常重新抛出（便于调试），
+    # 但这里要验证的是**线上**行为，即服务器返回统一信封。
+    tolerant = TestClient(api.app, raise_server_exceptions=False)
+    response = tolerant.get(f"/api/research/{DEMO_SNAPSHOT}/summary")
+
+    assert response.status_code == 500
+    body = response.json()
+    assert body["status"] == "error"
+    assert body["schema_version"] == api.API_SCHEMA_VERSION
+    assert body["data"] is None
+    assert body["error"]["code"] == "INTERNAL_ERROR"
+    assert "abc123" not in response.text
+    assert "C:\\private" not in response.text

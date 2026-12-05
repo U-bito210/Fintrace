@@ -112,6 +112,22 @@ async def validation_error_handler(_request: Request, _exc: RequestValidationErr
     return _error("INVALID_REQUEST", "Request fields or parameters are invalid.", status_code=422)
 
 
+@app.exception_handler(Exception)
+async def unexpected_error_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    """兜底：任何未预期的异常也必须返回统一信封。
+
+    没有这一条时，未处理异常会冒到 ASGI 层，客户端拿到的是空 body（或非 JSON），
+    README 承诺的「所有响应走 status/data/meta/error 信封」在 500 这条路径上就不成立，
+    排查时也只能看到 ``JSONDecodeError`` 而不是原因。措辞保持通用：不回显异常文本，
+    避免把内部路径或凭据带进响应。
+    """
+    return _error(
+        "INTERNAL_ERROR",
+        "The server failed to complete the request. No internal details are exposed.",
+        status_code=500,
+    )
+
+
 def _research_meta(snapshot_id: str, data: dict[str, Any], *, unit: Any = None, period_basis: str | None = None) -> dict[str, Any]:
     payload = service.load_snapshot(snapshot_id)
     summary = service.research_summary(snapshot_id)
