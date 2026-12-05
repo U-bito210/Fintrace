@@ -34,8 +34,10 @@
       *未验证：真实 GitHub clone（本机网络拦截）；未做：找第三方真人实测。*
 - [x] **工作台 CARD-08 相对估值页**（2026-12-05）：`workbench/demo/valuation.py` + 
       `demo_service.valuation_view`，展示目标倍数、同行分布区间（p25/中位/p75）、公式与证据
-      id、Validator 闸门（缺股本时隐含价被清空）、逐家纳排理由；冒烟 24/24。
-      *未接线：Bear/Base/Bull 情景与敏感性矩阵（`valuation.build_valuation` 已有实现）。*
+      id、Validator 闸门（缺股本时隐含价被清空）、逐家纳排理由；冒烟 27/27。
+- [x] **CARD-08 三情景与敏感性接线**（2026-12-05）：`demo_service._scenario_block` 用
+      `research_summary` 的关键指标 + 同行目标倍数喂 `valuation.build_valuation`，得到
+      Bear/Base/Bull × PE/PB/PS 九宫格与 PE×EPS、PB×BPS 两张矩阵；缺输入则不出数并写明缺什么。
 - [x] **工作台 CARD-10 投资备忘录页**（2026-12-05）：`workbench/demo/memo.py` +
       `demo_service.memo_view`，十一节 + 句级三态标注 + 证据附录 + 结论回图谱；缺输入的
       「估值 / 催化剂」两节如实 `data_unavailable`，不补句子；冒烟 25/25。

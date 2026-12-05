@@ -802,10 +802,32 @@ def test_valuation_view_reports_an_unknown_snapshot_instead_of_raising():
     assert "19700101" in payload["reason"]
 
 
-def test_valuation_view_declares_the_unwired_scenario_layer():
-    """三情景与敏感性矩阵还没接进只读层 —— 页面必须如实声明，而不是画成已接。"""
+def test_valuation_view_declares_where_the_scenario_inputs_come_from():
+    """三情景的输入必须写清来路：关键指标 + 同行目标倍数，由 build_valuation 计算。"""
     payload = service.valuation_view()
-    assert "尚未接入" in payload["scenario_note"]
+    note = payload["scenario_note"]
+    assert "research_summary" in note and "build_valuation" in note
+
+
+def test_valuation_view_exposes_three_scenarios_and_two_matrices():
+    payload = service.valuation_view()
+    block = payload["scenario_block"]
+    assert block["available"] is True, block.get("reason")
+    assert len(block["scenarios"]) == 9  # 3 情景 × PE/PB/PS
+    assert {item["method"] for item in block["scenarios"]} == {"PE", "PB", "PS"}
+    assert len(block["sensitivity"]) == 2  # PE×EPS 与 PB×BPS
+    for matrix in block["sensitivity"]:
+        rows = matrix["matrix"]
+        assert len(rows) == len(matrix["y_values"])
+        assert all(len(row) == len(matrix["x_values"]) for row in rows)
+
+
+def test_valuation_scenarios_fail_closed_when_inputs_are_missing():
+    """缺总股本的快照：情景不出数，并写明缺什么。"""
+    payload = service.valuation_view("600519.SH_illustrative_missing_shares_v1")
+    block = payload["scenario_block"]
+    assert block["available"] is False
+    assert "缺关键输入" in block["reason"]
 # --------------------------------------------------------------------------- #
 # J. 投资备忘录页（CARD-10 §14）—— 空段落如实为空，句级三态不许缺标
 # --------------------------------------------------------------------------- #

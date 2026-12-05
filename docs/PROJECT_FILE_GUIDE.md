@@ -317,7 +317,7 @@ FinTrace-CN/
 | `demo/conflict.py` | 来源冲突并列展示 | 步骤 5（并列裁决 + 不静默覆盖） |
 | `demo/corrections.py` | 研报纠错 | 步骤 6+7（★高潮一） |
 | `demo/passport.py` | 结论护照 | 步骤 7b（★核心动作） |
-| `demo/valuation.py` | 相对估值 | 步骤 8（同行区间 + Validator 闸门） |
+| `demo/valuation.py` | 相对估值 | 步骤 8（同行区间 + 三情景/敏感性 + Validator 闸门） |
 | `demo/graph.py` | 主张-证据图谱 | 步骤 9+10（结论→逐层展开） |
 | `demo/fragility.py` | 逻辑脆弱性 | 步骤 10b（创新展示三） |
 | `demo/memo.py` | 投资备忘录 | 步骤 12（最终交付物） |

@@ -70,6 +70,63 @@ def _decision_rows(payload: Dict[str, Any], limit: int = 40) -> List[Dict[str, A
     return rows
 
 
+def _render_scenarios(view: Dict[str, Any]) -> None:
+    """Bear / Base / Bull 三情景 + 两张敏感性矩阵。缺输入就说不缺什么，不出数。"""
+    block = view.get("scenario_block") or {}
+    _shared.sechead("三情景", "Bear / Base / Bull")
+
+    if not block.get("available"):
+        st.info("情景未生成：" + str(block.get("reason") or "缺少输入"))
+        return
+
+    rows = [
+        {
+            "方法": item.get("method"),
+            "情景": item.get("scenario_label") or item.get("scenario"),
+            "低": _fmt(item.get("value_low")),
+            "中": _fmt(item.get("value_mid")),
+            "高": _fmt(item.get("value_high")),
+            "适用": "是" if item.get("applicable") else f"否：{item.get('not_applicable_reason') or '—'}",
+        }
+        for item in block.get("scenarios") or []
+    ]
+    _shared.counts_table(rows, ("方法", "情景", "低", "中", "高", "适用"))
+    st.caption("情景宽度来自 band（±10%），不是置信区间；不适用的组合如实标原因，不填数。")
+
+    matrices = block.get("sensitivity") or []
+    if matrices:
+        st.markdown("**敏感性矩阵**（每个格子可重算，公式与假设见下）")
+        try:
+            import pandas as pd
+        except Exception:  # pragma: no cover - pandas 是运行依赖
+            pd = None
+        for matrix in matrices:
+            st.caption(f"{matrix.get('y_name')} × {matrix.get('x_name')}")
+            frame = None
+            if pd is not None:
+                frame = pd.DataFrame(
+                    matrix.get("matrix") or [],
+                    index=[_fmt(value) for value in matrix.get("y_values") or []],
+                    columns=[_fmt(value) for value in matrix.get("x_values") or []],
+                )
+            if frame is not None:
+                st.dataframe(frame, width="stretch")
+            else:
+                _shared.counts_table(
+                    [{"行": _fmt(y), "值": ", ".join(_fmt(v) for v in row)}
+                     for y, row in zip(matrix.get("y_values") or [], matrix.get("matrix") or [])],
+                    ("行", "值"),
+                )
+
+    assumptions = block.get("assumptions") or []
+    if assumptions:
+        with st.expander(f"情景假设（{len(assumptions)} 条）", expanded=False):
+            for item in assumptions[:40]:
+                name = item.get("assumption_id") or item.get("id") or "—"
+                note = item.get("note") or item.get("value") or ""
+                st.markdown(f"- `{name}` {note}")
+
+
 def render() -> None:
     _shared.page_head("CARD-08 · 相对估值", "同行估值：区间、公式与闸门", "08")
 
@@ -120,6 +177,8 @@ def render() -> None:
     )
     st.caption("隐含价 = 同行倍数 × 目标分母 ÷ 总股本；三个口径各自独立，不做加权合成。")
 
+    _render_scenarios(view)
+
     _shared.sechead("Validator 闸门", "能不能输出")
     allowed = view.get("conclusion_allowed")
     status = view.get("validation_status") or "—"
@@ -162,7 +221,8 @@ def render() -> None:
     _shared.honesty(
         [
             view.get("scenario_note"),
-            "这里的区间来自同行分布（p25 / 中位 / p75），不是 Bear/Base/Bull 三情景，也不是目标价。",
+            "同行分布区间是「同行给的范围」，三情景是「自己的 EPS/BPS 在 band 内变动」，"
+            "两套口径不互相替代，也不是目标价。",
             "同行数少于 4 家时区间会变窄且不稳定，页面不做平滑或外推。",
         ]
     )

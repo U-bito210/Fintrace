@@ -1540,10 +1540,65 @@ def valuation_view(snapshot_id: str = "") -> Dict[str, Any]:
         "blocked": readiness.get("blocked"),
     }
     payload["scenario_note"] = (
-        "Bear/Base/Bull 情景与敏感性矩阵在 src/cn/valuation.py 中已有实现，"
-        "但尚未接入本只读服务层；本页展示同行分布区间与 Validator 闸门。"
+        "情景与敏感性矩阵的输入取自 research_summary 的关键指标（价、股本、TTM 利润/营收、"
+        "归母权益）与同行目标倍数，再由 valuation.build_valuation 计算；参数缺一项就不出数。"
     )
+    payload["scenario_block"] = _scenario_block(chosen, payload)
     return _envelope(payload, "valuation_status")
+
+
+def _scenario_block(snapshot_id: str, peer_payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """CARD-08 §7.3：Bear/Base/Bull 三情景 + PE×EPS / PB×BPS 敏感性矩阵。
+
+    输入**复用服务层已经算出来的数**，不另起一套推导：关键指标来自
+    ``research_summary``，目标倍数来自 ``research_peer_valuation``。缺任何一项就
+    返回 ``available=False`` 和原因 —— 情景数字是给人看的，宁可不给，也不给一个
+    用替代值凑出来的。
+    """
+    from .valuation import AssumptionRegistry, ValuationInputs, build_valuation
+
+    from . import workbench_service as service
+
+    try:
+        summary = service.research_summary(snapshot_id)
+        metrics = summary.get("key_metrics") or {}
+        required = ("total_shares", "ttm_net_profit", "ttm_revenue", "book_equity")
+        missing = [name for name in required if not metrics.get(name)]
+        if peer_payload.get("target_price") is None:
+            missing.append("price")
+        if missing:
+            return {
+                "available": False,
+                "reason": "缺关键输入：" + "、".join(missing) + "（情景不出数）",
+            }
+        inputs = ValuationInputs(
+            symbol=str(peer_payload.get("snapshot", {}).get("symbol") or summary.get("symbol") or ""),
+            raw_price=float(peer_payload["target_price"]),
+            total_shares=float(metrics["total_shares"]),
+            net_profit_parent_ttm=float(metrics["ttm_net_profit"]),
+            revenue_ttm=float(metrics["ttm_revenue"]),
+            equity_parent_end=float(metrics["book_equity"]),
+            period_key=str((peer_payload.get("financial_periods") or {}).get("ttm") or ""),
+            period_basis="TTM",
+        )
+        result = build_valuation(
+            inputs,
+            AssumptionRegistry(),
+            target_multiples=peer_payload.get("target_multiples") or None,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+    payload = result.to_dict()
+    return {
+        "available": True,
+        "scenarios": payload.get("scenarios") or [],
+        "sensitivity": payload.get("sensitivity") or [],
+        "dispersion": payload.get("dispersion") or {},
+        "assumptions": payload.get("assumptions") or [],
+        "warnings": payload.get("warnings") or [],
+        "blocked_reason": payload.get("blocked_reason"),
+    }
 
 
 # --------------------------------------------------------------------------- #
