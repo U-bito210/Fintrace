@@ -1648,6 +1648,81 @@ def conflict_view() -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# ⑩ 财务规范化（CARD-02）—— DEMO_FLOW 步骤 2，原始披露 → 规范值
+# --------------------------------------------------------------------------- #
+def normalization_view(key: str = DEFAULT_FILING_KEY) -> Dict[str, Any]:
+    """原始披露值 → 规范值（单位/期间/口径/版本），以及那张**投影表**。
+
+    卡 §12 要求"原始披露值 → 规范化值"可逆可查，这一页就是那张对账表：
+    每行都带 ``raw_value`` / ``source_unit`` / ``page`` 与规范化后的
+    ``value``（一律换算到**元**）/ ``period_key`` / ``scope`` / ``version``。
+
+    **投影表是全仓最容易出错的地方，所以单独露出来。** 语句模型里的
+    ``net_profit`` 是**归母**，而规范化词表里的 ``net_profit`` 是**含少数股东**；
+    两者靠 ``MetricSpec.value_key`` 单向映射，这里把 6 条名字不相同/容易混淆的
+    映射逐条列出，避免"名字一样就当成一个口径"。
+    """
+    from .normalization.metrics import STANDARD_METRICS
+
+    try:
+        state = _filing(key)
+        normalization = state.normalization
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(f"{type(exc).__name__}: {exc}")
+
+    facts = list(normalization.facts)
+    if not facts:
+        return _unavailable("这份语料没有可规范化的披露值。")
+
+    rows = [
+        {
+            "metric": fact.metric,
+            "raw_value": fact.raw_value,
+            "source_unit": fact.source_unit,
+            "value": fact.value,
+            "period_key": fact.period_key,
+            "scope": fact.scope.value if getattr(fact.scope, "value", None) else fact.scope,
+            "version": fact.version.value if getattr(fact.version, "value", None) else fact.version,
+            "page": fact.page,
+            "known": fact.metric_known,
+            "warnings": list(fact.warnings),
+        }
+        for fact in facts
+    ]
+    statements = [
+        {
+            "statement_type": item.statement_type,
+            "fiscal_period": item.fiscal_period,
+            "period_basis": item.period_basis,
+            "available_at": item.available_at,
+            "values": {k: v for k, v in (item.values or {}).items() if v is not None},
+        }
+        for item in normalization.statements[:12]
+    ]
+    projection = [
+        {
+            "canonical": spec.key,
+            "statement_key": spec.value_key,
+            "semantics": spec.semantics.value,
+        }
+        for spec in STANDARD_METRICS
+        if str(spec.value_key or spec.key) != spec.key
+    ]
+    payload = {
+        "document_id": state.document_id,
+        "case": _case_brief(state),
+        "fact_count": len(facts),
+        "statement_count": len(normalization.statements),
+        "facts": rows,
+        "statements": statements,
+        "projection": projection,
+        "warnings": list(normalization.warnings),
+        "scope_signal_count": len(getattr(state.analysis, "scope_signals", []) or []),
+    }
+    return _envelope(payload, "normalization_status")
+
+
+# --------------------------------------------------------------------------- #
 # 跳转（复用 CARD-01 的定位链路，页面不自己算坐标）
 # --------------------------------------------------------------------------- #
 def jump(

@@ -35,6 +35,7 @@ if str(ROOT) not in sys.path:
 #: demo surface shrank, which must fail loudly rather than reduce the page count.
 EXPECTED_DEMO_PAGES = (
     "竞赛主线",
+    "财务规范化",
     "研报纠错",
     "ACME 约束",
     "来源冲突",

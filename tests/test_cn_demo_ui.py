@@ -51,7 +51,7 @@ LEGACY_PAGES = (
 
 #: CARD-15 §5（已按 DEMO_FLOW.md v3.2 校正）—— 顺序即导航顺序。
 DEMO_LABELS = (
-    "竞赛主线", "研报纠错", "ACME 约束", "来源冲突", "结论护照", "相对估值",
+    "竞赛主线", "财务规范化", "研报纠错", "ACME 约束", "来源冲突", "结论护照", "相对估值",
     "主张-证据图谱", "逻辑脆弱性", "投资备忘录", "时间重验证", "审计回放", "对抗注入",
 )
 
@@ -59,6 +59,7 @@ DEMO_LABELS = (
 #: 这正是旧版 §5 页面清单缺掉、而 DEMO_FLOW v3.2 要求的部分。
 DEMO_CARDS = {
     "竞赛主线": "05/12",
+    "财务规范化": "02",
     "研报纠错": "05",
     "ACME 约束": "22",
     "来源冲突": "13",
@@ -304,6 +305,7 @@ def test_unknown_injection_and_jump_targets_are_reported_not_raised():
     "call",
     [
         lambda: service.catalog(),
+        lambda: service.normalization_view(),
         lambda: service.corrections(),
         lambda: service.graph_view(),
         lambda: service.acme_view(),
@@ -867,3 +869,29 @@ def test_conflict_view_proves_the_override_was_not_silent():
     assert record["rule_id"] == "rule.regulatory_correction_supersedes_prior"
     assert payload["summary"]["unresolved"] == 0
     assert "VERSION_SUPERSESSION" in payload["summary"]["by_change_kind"]
+# --------------------------------------------------------------------------- #
+# L. 财务规范化页（CARD-02 §12）—— 原始值可倒推，投影表不许把两个口径混成一个
+# --------------------------------------------------------------------------- #
+def test_normalization_view_keeps_the_raw_value_beside_the_canonical_one():
+    payload = service.normalization_view()
+    assert payload["status"] == service.STATUS_OK
+    assert payload["fact_count"] > 0
+    facts = payload["facts"]
+    assert any(item["raw_value"] for item in facts)
+    assert all(item["period_key"] for item in facts)
+    assert all(item["value"] is not None for item in facts)
+
+
+def test_normalization_view_exposes_the_projection_trap_explicitly():
+    """``net_profit`` 在语句模型里是归母、在规范词表里是含少数股东，必须靠投影表分开。"""
+    payload = service.normalization_view()
+    projection = {item["canonical"]: item["statement_key"] for item in payload["projection"]}
+    assert projection["net_profit"] == "net_profit_incl_minority"
+    assert projection["net_profit_parent"] == "net_profit"
+    assert projection["equity_parent"] == "equity"
+
+
+def test_normalization_view_reports_an_unknown_case_instead_of_raising():
+    payload = service.normalization_view("no-such-case")
+    assert payload["status"] == service.STATUS_UNAVAILABLE
+    assert payload["reason"]

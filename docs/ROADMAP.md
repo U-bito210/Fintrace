@@ -42,7 +42,10 @@
 - [x] **工作台 CARD-13 来源冲突页**（2026-12-05）：`workbench/demo/conflict.py` +
       `demo_service.conflict_view`，用已提交的真实夹具对（annual_05 + announcement_04）并列
       展示 900,000 → 1,000,000 的裁决、规则 id 与「旧值留痕」判据；冒烟 26/26。
-- [ ] 工作台最后 1 个缺页：CARD-02 口径对照
+- [x] **工作台 CARD-02 财务规范化页**（2026-12-05）：`workbench/demo/normalization.py` +
+      `demo_service.normalization_view`，原始披露值 → 规范值（元/期间/口径/版本/页码）+ 6 条
+      投影映射（`net_profit` 的两套口径分开）+ 规范化告警；冒烟 27/27。
+      **工作台 4 个缺页至此全部补齐。**
   验收：`workbench/demo/` 新增页 + `smoke_workbench.py` 全绿（不得改动 `workbench.py` 既有页面）。
 - [ ] 文档级 run 的 `valuation.xlsx` 缺口：补 symbol 级行情证据，或在 UI 明说"文档级 run 不做估值"
 
