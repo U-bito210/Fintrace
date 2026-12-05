@@ -113,6 +113,11 @@ class AblationAgent:
         self.registry = ToolRegistry().register_all(build_cn_snapshot_tools(self.snapshot_path))
         self.answer = ""
         self.total_cost = 0.0
+        #: Model round-trips this run actually made.  ``benchmark.avg_llm_calls``
+        #: sums ``cost_trace[*]["llm_calls"]``, so a run that spent real money must
+        #: report how many calls it spent it on — before 2026-12-05 every ablation
+        #: row said ``llm_calls: 0`` while carrying a non-zero ``cost_usd``.
+        self.llm_calls = 0
         # Per-step latency tracking
         self.step_times: List[float] = []
         # Validator intercept tracking
@@ -154,6 +159,7 @@ class AblationAgent:
         for step in range(self.max_steps):
             step_start = time.monotonic()
             response = await self.provider.call_with_tools(messages, tool_defs, temperature=self.temperature)
+            self.llm_calls += 1
             self.total_cost += float(getattr(response, "cost", 0.0) or 0.0)
             self.step_times.append(time.monotonic() - step_start)
 
@@ -194,6 +200,7 @@ class AblationAgent:
         else:
             # Max steps reached without a final answer — force one more plain-text call
             response = await self.provider.call_with_tools(messages, [], temperature=self.temperature)
+            self.llm_calls += 1
             self.total_cost += float(getattr(response, "cost", 0.0) or 0.0)
             self.answer = str(response.text or "")
 
@@ -208,6 +215,7 @@ class AblationAgent:
         state.cost_trace.append({
             "model": self.model_name,
             "cost_usd": self.total_cost,
+            "llm_calls": self.llm_calls,
             "steps": len(state.tool_trace),
             "variant": self.variant,
         })
@@ -236,6 +244,7 @@ class AblationAgent:
             text, cost = await self.provider(messages, temperature=self.temperature)
             response = LLMToolResponse(text, [], cost, {"role": "assistant", "content": text})
 
+        self.llm_calls += 1
         self.total_cost += float(getattr(response, "cost", 0.0) or 0.0)
         self.step_times.append(time.monotonic() - step_start)
         self.answer = str(getattr(response, "text", "") or "")
