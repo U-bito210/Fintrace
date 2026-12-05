@@ -3,6 +3,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests._snapshots import requires_snapshots
+
+_MOUTAI = requires_snapshots("600519.SH_20260810_tushare_v1")
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "scripts" / "generate_cn_snapshot_report.py"
@@ -10,6 +13,7 @@ SNAPSHOT = ROOT / "data" / "snapshots" / "cn" / "600519.SH_20260810_tushare_v1.j
 BANK_BOUNDARY_SNAPSHOT = ROOT / "tests" / "fixtures" / "cn" / "600036.SH_bank_boundary_v1.json"
 
 
+@_MOUTAI
 def test_snapshot_report_cli_is_reproducible_and_writes_provenance(tmp_path):
     output = tmp_path / "moutai_report.md"
     completed = subprocess.run(

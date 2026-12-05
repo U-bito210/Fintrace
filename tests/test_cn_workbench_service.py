@@ -3,7 +3,12 @@
 from src.cn import workbench_service as service
 import json
 
+from tests._snapshots import requires_snapshots
 
+_MOUTAI = requires_snapshots("600519.SH_20260810_tushare_v1")
+_SMIC = requires_snapshots("688981.SH_20260813_tushare_v1")
+
+@_MOUTAI
 def test_peer_valuation_returns_real_peer_comparison_for_liquor_snapshot():
     result = service.research_peer_valuation("600519.SH_20260810_tushare_v1")
 
@@ -13,6 +18,7 @@ def test_peer_valuation_returns_real_peer_comparison_for_liquor_snapshot():
     assert result["validation"]["valid"] is True
 
 
+@_SMIC
 def test_peer_valuation_refuses_to_compare_when_local_peer_coverage_is_missing():
     result = service.research_peer_valuation("688981.SH_20260813_tushare_v1")
 
@@ -21,6 +27,7 @@ def test_peer_valuation_refuses_to_compare_when_local_peer_coverage_is_missing()
     assert result["peer_count"] == 0
 
 
+@_SMIC
 def test_readiness_makes_missing_historical_fields_and_peer_coverage_visible():
     readiness = service.research_readiness("688981.SH_20260813_tushare_v1")
 
@@ -30,6 +37,7 @@ def test_readiness_makes_missing_historical_fields_and_peer_coverage_visible():
     assert readiness["checks"]["key_metrics"]["status"] == "pass"
 
 
+@_MOUTAI
 def test_validation_exposes_real_ledger_and_non_blocking_readiness_checks():
     result = service.research_validation("600519.SH_20260810_tushare_v1")
 
@@ -41,6 +49,7 @@ def test_validation_exposes_real_ledger_and_non_blocking_readiness_checks():
     assert all(check["remediation"] for check in result["checks"])
 
 
+@_MOUTAI
 def test_evidence_exposes_kpi_calculation_dependencies_without_ui_calculation():
     summary = service.research_summary("600519.SH_20260810_tushare_v1")
     result = service.research_evidence("600519.SH_20260810_tushare_v1")
@@ -54,6 +63,7 @@ def test_evidence_exposes_kpi_calculation_dependencies_without_ui_calculation():
     assert records["calc_pe_ttm"]["unit"] == "multiple"
 
 
+@_MOUTAI
 def test_market_chart_points_each_expose_evidence_basis_and_source():
     result = service.research_market("600519.SH_20260810_tushare_v1")
 
@@ -64,6 +74,7 @@ def test_market_chart_points_each_expose_evidence_basis_and_source():
     assert all(point["trade_date"] <= result["research_as_of"][:10] for point in result["bars"])
 
 
+@_MOUTAI
 def test_financial_chart_points_expose_period_disclosure_and_metric_evidence():
     result = service.research_financials("600519.SH_20260810_tushare_v1")
     annual = [item for item in result["statements"] if item["fiscal_period"].endswith("FY") and item["available_as_of"]]
@@ -73,6 +84,7 @@ def test_financial_chart_points_expose_period_disclosure_and_metric_evidence():
     assert all(item["evidence_ids"].get("revenue") for item in annual if item["values"].get("revenue") is not None)
 
 
+@_MOUTAI
 def test_dependency_graph_is_derived_from_real_record_input_ids():
     result = service.research_evidence("600519.SH_20260810_tushare_v1")
     expected = {
@@ -105,6 +117,7 @@ def test_negative_ui_guardrails_cover_missing_future_and_validation_block(monkey
     }
 
 
+@_MOUTAI
 def test_market_contract_exposes_adjustment_coverage_and_volume_units():
     result = service.research_market("600519.SH_20260810_tushare_v1", "RAW")
 
@@ -114,6 +127,7 @@ def test_market_contract_exposes_adjustment_coverage_and_volume_units():
     assert all(point["volume"] is not None for point in result["bars"])
 
 
+@_MOUTAI
 def test_financial_trends_support_disclosed_period_bases_without_ui_calculation():
     snapshot_id = "600519.SH_20260810_tushare_v1"
     for basis in ("FY", "Q1", "H1", "9M", "TTM"):
@@ -126,6 +140,7 @@ def test_financial_trends_support_disclosed_period_bases_without_ui_calculation(
                 assert point["evidence_ids"]["net_margin"]
 
 
+@_MOUTAI
 def test_ttm_trend_calculations_are_present_in_evidence_dependency_graph():
     snapshot_id = "600519.SH_20260810_tushare_v1"
     trends = service.research_financial_trends(snapshot_id, "TTM")
@@ -140,6 +155,7 @@ def test_ttm_trend_calculations_are_present_in_evidence_dependency_graph():
         assert record["input_ids"] == point["source_evidence_ids"]["revenue"]
 
 
+@_MOUTAI
 def test_peer_page_values_are_computed_by_service_with_period_and_price_basis():
     result = service.research_peer_valuation("600519.SH_20260810_tushare_v1")
 
@@ -148,6 +164,7 @@ def test_peer_page_values_are_computed_by_service_with_period_and_price_basis():
     assert result["price_basis"] == "RAW"
 
 
+@_MOUTAI
 def test_overview_deltas_and_status_are_service_owned_and_validator_gated():
     result = service.research_overview_insights("600519.SH_20260810_tushare_v1")
 
@@ -160,6 +177,7 @@ def test_overview_deltas_and_status_are_service_owned_and_validator_gated():
     assert result["conclusion_allowed"] is True
 
 
+@_MOUTAI
 def test_peer_valuation_exposes_distribution_iqr_range_and_formula_evidence():
     result = service.research_peer_valuation("600519.SH_20260810_tushare_v1")
     evidence_ids = {item["evidence_id"] for item in service.research_evidence("600519.SH_20260810_tushare_v1")["records"]}
@@ -359,6 +377,7 @@ def test_agent_ablation_artifact_keeps_measured_operational_metrics(tmp_path, mo
     assert detail["missing_variants"] == ["direct_llm", "agent_tools", "agent_tools_evidence"]
 
 
+@_MOUTAI
 def test_unclassified_stock_names_the_missing_industry_instead_of_a_generic_failure(monkeypatch):
     """A stock with no Shenwan code can never have peers; say so, and say how to fix it."""
     monkeypatch.setattr(service, "get_industry_code", lambda code: None)
@@ -373,6 +392,7 @@ def test_unclassified_stock_names_the_missing_industry_instead_of_a_generic_fail
     assert "industries.py" in result["remediation"]
 
 
+@_MOUTAI
 def test_classified_stock_with_unusable_snapshot_inputs_keeps_the_input_reason(monkeypatch):
     """Missing price/shares/period is a data gap, not a configuration gap."""
     monkeypatch.setattr(service, "_peer_candidate", lambda payload, cutoff: None)

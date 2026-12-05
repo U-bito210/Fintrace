@@ -138,7 +138,20 @@ git status --short
 
 测试通过时，pytest 会显示通过数量，冒烟测试最后会显示类似 `N/N pages clean`。冒烟测试不需要先启动 Streamlit，它会自己加载工作台页面。
 
-当前基线：`1753 passed, 3 deselected`（2026-10-08 复核，零失败）。
+当前基线：本机带完整快照时 `1876 passed, 3 deselected`（2026-12-05 复核，零失败）；一次全新 clone（只有 `bootstrap_demo.py` 生成的演示快照）会多出 `26 skipped`，见下条。
+
+**有些用例需要本地真实快照。** `data/` 按规则不入库，而 26 条用例断言的是真实 Tushare 快照上的数据（同行覆盖、KPI 证据、报告 CLI 的 provenance 等），无法用演示夹具替代。它们现在**不再失败，而是在快照缺失时显式跳过**，跳过信息里写明缺哪个 `snapshot_id`、以及去哪里采集：
+
+~~~python
+from tests._snapshots import requires_snapshots
+_MOUTAI = requires_snapshots("600519.SH_20260810_tushare_v1")
+
+@_MOUTAI
+def test_peer_valuation_returns_real_peer_comparison_for_liquor_snapshot():
+    ...
+~~~
+
+按第 7 节准备好凭据、采集出对应快照后，这些用例会自动恢复运行。**跳过数会出现在 pytest 的汇总行里**，不会被静默吞掉。
 
 Windows 上默认测试会在仓库忽略的 `tmp/pytest-*` 下为**每次调用**创建独立临时目录。这避免系统临时目录 ACL 造成成百上千条 `PermissionError` 的 fixture 装配错误，也避免重复调用复用被 pytest 清理过的目录。评审方如需指定位置，仍可显式传入 `--basetemp=<目录>`；不要指向 `tmp/` 根目录，pytest 会清理其基目录。
 

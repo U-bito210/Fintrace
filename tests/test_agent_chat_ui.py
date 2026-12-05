@@ -7,6 +7,9 @@ from streamlit.testing.v1 import AppTest
 
 from src.cn import workbench_service as service
 
+from tests._snapshots import requires_symbol_snapshot
+
+_ANY_000001 = requires_symbol_snapshot("000001.SZ")
 
 WORKBENCH = Path(__file__).resolve().parents[1] / "workbench.py"
 
@@ -26,6 +29,7 @@ def test_onboarding_prompts_stay_in_the_chat_ui_without_starting_an_evidence_tas
     assert "agent_task_id" not in at.session_state
 
 
+@_ANY_000001
 def test_agent_uses_the_sidebar_snapshot_without_a_second_picker():
     """Agent requests inherit the global research version and its cutoff."""
     at = AppTest.from_file(str(WORKBENCH), default_timeout=120)

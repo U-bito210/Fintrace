@@ -5,10 +5,15 @@ from src.cn.report import CnResearchReportBuilder
 from src.cn.symbols import normalize_cn_symbol
 from src.cn.evidence import EvidenceLedger
 
+from tests._snapshots import requires_snapshots
+
+_MOUTAI = requires_snapshots("600519.SH_20260810_tushare_v1")
+_CATL = requires_snapshots("300750.SZ_20260812_tushare_v1")
 
 FIXTURE = Path(__file__).parents[1] / "data" / "snapshots" / "cn" / "600519.SH_20260810_tushare_v1.json"
 
 
+@_MOUTAI
 def test_cn_report_is_chinese_traceable_and_offline():
     report = CnResearchReportBuilder(SnapshotProvider(FIXTURE)).build(normalize_cn_symbol("600519.SH"))
 
@@ -32,6 +37,7 @@ def test_bank_boundary_report_declares_inapplicable_generic_valuation_methods():
     assert report.validation.valid
 
 
+@_CATL
 def test_report_uses_latest_half_year_balance_fact_consistently_for_market_cap():
     snapshot = Path(__file__).parents[1] / "data" / "snapshots" / "cn" / "300750.SZ_20260812_tushare_v1.json"
     report = CnResearchReportBuilder(SnapshotProvider(snapshot)).build(

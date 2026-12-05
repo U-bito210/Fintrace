@@ -9,6 +9,9 @@ from src.cn import snapshot_refresh as refresh
 from src.cn.daily_review import collector
 from tests.test_cn_snapshot_refresh import _base_payload
 
+from tests._snapshots import requires_snapshots
+
+_REQUIRES_LOCAL_SNAPSHOT = requires_snapshots("600519.SH_20260810_tushare_v1")
 
 client = TestClient(api.app)
 SNAPSHOT_ID = "600519.SH_20260810_tushare_v1"
@@ -29,6 +32,7 @@ def _assert_ok(response):
     return body
 
 
+@_REQUIRES_LOCAL_SNAPSHOT
 def test_research_endpoints_share_versioned_envelope_and_provenance():
     endpoints = ["summary", "market", "financials", "evidence", "valuation", "validation", "trace", "report", "artifacts"]
 
@@ -41,6 +45,7 @@ def test_research_endpoints_share_versioned_envelope_and_provenance():
         assert body["meta"]["validation_status"] in {"pass", "warning", "blocked"}
 
 
+@_REQUIRES_LOCAL_SNAPSHOT
 def test_financial_period_query_exposes_ttm_basis_and_calculation_evidence():
     body = _assert_ok(client.get(f"/api/research/{SNAPSHOT_ID}/financials?period_basis=TTM"))
 
@@ -52,6 +57,7 @@ def test_financial_period_query_exposes_ttm_basis_and_calculation_evidence():
     )
 
 
+@_REQUIRES_LOCAL_SNAPSHOT
 def test_trace_marks_legacy_missing_trace_as_unavailable_instead_of_fabricating_steps():
     body = _assert_ok(client.get(f"/api/research/{SNAPSHOT_ID}/trace"))
 
@@ -60,6 +66,7 @@ def test_trace_marks_legacy_missing_trace_as_unavailable_instead_of_fabricating_
         assert body["data"]["unavailable_reason"] == "trace_not_recorded_for_legacy_task"
 
 
+@_REQUIRES_LOCAL_SNAPSHOT
 def test_artifact_contract_does_not_expose_server_file_paths():
     body = _assert_ok(client.get(f"/api/research/{SNAPSHOT_ID}/artifacts"))
 
@@ -93,6 +100,7 @@ def test_task_detail_and_progress_endpoints_use_persisted_service_contract(monke
     assert progress["data"]["progress_percent"] == 40
 
 
+@_REQUIRES_LOCAL_SNAPSHOT
 def test_task_rerun_endpoint_uses_accepted_envelope(monkeypatch):
     monkeypatch.setattr(api.service, "rerun_task", lambda task_id: {
         "id": "retry-1", "retry_of": task_id, "status": "queued", "symbol": "600519.SH",
@@ -108,6 +116,7 @@ def test_task_rerun_endpoint_uses_accepted_envelope(monkeypatch):
     assert body["meta"]["snapshot_id"] == SNAPSHOT_ID
 
 
+@_REQUIRES_LOCAL_SNAPSHOT
 def test_task_api_does_not_expose_server_artifact_paths(monkeypatch):
     monkeypatch.setattr(api.service, "get_task", lambda task_id: {
         "id": task_id, "status": "succeeded", "snapshot_id": SNAPSHOT_ID,

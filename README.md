@@ -127,6 +127,8 @@ python scripts/smoke_workbench.py
 
 默认测试完全离线。真实 Tushare 或 LLM 测试必须显式使用 -m integration 并提供凭据。
 
+少数用例断言本地真实 Tushare 快照（`data/` 按规则不入库）。快照缺失时它们**显式跳过**而不是失败，跳过信息里写明缺哪个 `snapshot_id`；要运行它们请先按 [本地运行与自测说明](docs/RUN_GUIDE.md) §7 采集快照。
+
 --dry-run 使用 mock provider，只验证工具契约、评测器和 Validator 机制，不能被描述为真实模型效果。真实模型结果应记录模型、Prompt、温度、快照、延迟、成本和失败详情。
 
 ## 数据与演示边界
