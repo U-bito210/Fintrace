@@ -88,7 +88,7 @@ def test_agent_research_create_query_and_trace_flow(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
 
     created = client.post("/api/agent/research", json=PAYLOAD, )
-    assert created.status_code == 202
+    assert created.status_code == 202, created.text
     body = created.json()
     assert body["status"] == "ok"
     assert body["schema_version"] == api.API_SCHEMA_VERSION
@@ -97,7 +97,7 @@ def test_agent_research_create_query_and_trace_flow(monkeypatch):
     assert body["data"]["task_status"] in {"queued", "running"}
 
     detail = client.get(f"/api/agent/research/{task_id}")
-    assert detail.status_code == 200
+    assert detail.status_code == 200, detail.text
     detail_body = detail.json()
     assert detail_body["status"] == "ok"
     assert detail_body["data"]["kind"] == "agent_research"
@@ -105,7 +105,7 @@ def test_agent_research_create_query_and_trace_flow(monkeypatch):
     assert detail_body["data"]["model_name"] == MODEL
 
     trace = client.get(f"/api/agent/research/{task_id}/trace")
-    assert trace.status_code == 200
+    assert trace.status_code == 200, trace.text
     trace_body = trace.json()
     assert trace_body["data"]["task_id"] == task_id
     assert any(event["event"] == "queued" for event in trace_body["data"]["events"])

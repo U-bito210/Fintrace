@@ -30,6 +30,9 @@
       待观察：下一次 CI 是否还红；若仍红，annotations 会带上断言里的实际响应文本。
       本机压测（2026-12-05）：单用例连跑 15 次、整个 `test_agent_research_api.py` 连跑 10 次，
       **25 次全绿**，说明这个偶发不在本地代码路径上，更像 CI runner 的一次性抖动。
+      随后一次 CI 又红，但这次是同一文件里的另一个用例
+      （`test_agent_research_create_query_and_trace_flow`），同样 JSONDecodeError；
+      已把该用例的三处请求也改成"先断言状态码与响应体"，下次失败会带上实际 body。
       3.14 仍暂不进矩阵（本机 3.14.7 全量通过）。
 - [ ] **Real 层基准**（CARD-11 的 Real/Holdout 目前恒 `TARGET / TO BE MEASURED`）
   验收：`scripts/fetch_benchmark_real.py` 采集到可授权的真实材料并产出读数；不能采集就明确写"未采集"。
