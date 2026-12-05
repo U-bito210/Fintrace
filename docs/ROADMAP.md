@@ -22,6 +22,8 @@
 - [ ] **旧夹具里的未来披露**：7 份 `@20260810/@20260813` 快照存着 `available_at` 晚于截止日的
       2026H1 三张表。运行时被 provider 过滤，不构成未来函数，但文件本身不干净。
       验收：重建这 7 份夹具后审计不再报 `future_statements_present`，且相关测试读数不变。
+- [ ] **CI 的 Python 3.14 差异**：本机 3.14.7 干净 clone 全量 1874 passed，GitHub 的 3.14 作业
+      在「Run offline regression suite」失败；日志需要仓库凭据，暂无法定位。定位后再把 3.14 加回矩阵。
 - [ ] **Real 层基准**（CARD-11 的 Real/Holdout 目前恒 `TARGET / TO BE MEASURED`）
   验收：`scripts/fetch_benchmark_real.py` 采集到可授权的真实材料并产出读数；不能采集就明确写"未采集"。
 
