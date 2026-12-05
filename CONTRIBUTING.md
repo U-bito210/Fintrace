@@ -5,9 +5,8 @@
 
 ## 环境与命令
 
-需要 Python 3.11 或以上。CI 只覆盖 3.11 与 3.12；3.13 / 3.14 上依赖可以装、演示可以跑（见
-[docs/development/FIRST_RUN_20261205.md](docs/development/FIRST_RUN_20261205.md)），但不在 CI 矩阵里，
-提交涉及解释器差异的改动时请说明你用的版本。
+需要 Python 3.11 或以上，CI 矩阵覆盖 3.11 / 3.12 / 3.13 / 3.14。
+提交涉及解释器差异的改动时，请说明你在哪个版本上验证过。
 
 ~~~powershell
 python -m venv .venv
