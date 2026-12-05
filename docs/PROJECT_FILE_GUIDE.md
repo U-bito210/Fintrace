@@ -450,7 +450,7 @@ GET  /api/evaluations | /api/evaluations/{evaluation_id:path}
 
 ```
 data/
-├── snapshots/cn/          <SYMBOL>_<YYYYMMDD>_tushare_v1.json  ← 版本化离线快照（128 只 @20260923；另有 5 只食品饮料 @20261204 的新鲜度样本）
+├── snapshots/cn/          <SYMBOL>_<YYYYMMDD>_tushare_v1.json  ← 版本化离线快照（128 只 @20260923 历史夹具；128 只 @20261204 当前数据）
 │                          <SYMBOL>_illustrative_demo_v1.json   ← 演示快照
 ├── snapshots/market/      每日复盘快照
 ├── provider_probes/cn0/   Tushare 探针原始产物（6 个 CSV/标的）

@@ -17,10 +17,11 @@
 ## P1 可信度（进行中）
 
 - [x] 真实消融落盘并记录两次运行的差异
-- [ ] **数据新鲜度**：股票池刷到最近交易日
-  验收：`build_cn_universe.py` 以新截止日重建 ≥30 只，`audit_cn_snapshots.py` 无 `blocked`，
-  `research_peer_valuation` 在 3 个行业各取一只均 `peer_count >= 3`。
-  *目前只有 5 只食品饮料 @2026-12-04。*
+- [x] **数据新鲜度**（2026-12-05）：128 只股票池整池刷到 `2026-12-04`，7.4 分钟、0 失败；
+      同行估值 128/128 可用、审计 `blocked = 0`。记录见 [SNAPSHOT_REFRESH_20261205.md](development/SNAPSHOT_REFRESH_20261205.md)。
+- [ ] **旧夹具里的未来披露**：7 份 `@20260810/@20260813` 快照存着 `available_at` 晚于截止日的
+      2026H1 三张表。运行时被 provider 过滤，不构成未来函数，但文件本身不干净。
+      验收：重建这 7 份夹具后审计不再报 `future_statements_present`，且相关测试读数不变。
 - [ ] **Real 层基准**（CARD-11 的 Real/Holdout 目前恒 `TARGET / TO BE MEASURED`）
   验收：`scripts/fetch_benchmark_real.py` 采集到可授权的真实材料并产出读数；不能采集就明确写"未采集"。
 
