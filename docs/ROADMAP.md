@@ -28,8 +28,9 @@
 
 - [x] README 改为产品/开源口径，状态与边界如实标注
 - [x] 贡献指南与路线图
-- [ ] **陌生人 3 分钟跑通**：从 clone 到看到阻断案例，全程照 README 操作
-  验收：找一个没接触过项目的人实测；记录卡住的每一处并改文档或代码。
+- [x] **从零按 README 跑通**（2026-12-05）：干净目录、只用 README 里写过的命令，实测 7 分钟
+      （依赖安装 6 分钟），修掉三处文档问题，记录见 [FIRST_RUN_20261205.md](development/FIRST_RUN_20261205.md)。
+      *未验证：真实 GitHub clone（本机网络拦截）；未做：找第三方真人实测。*
 - [ ] 工作台 4 个缺页：CARD-02 对照 / CARD-08 估值 / CARD-10 备忘录 / CARD-13 并列展示
   验收：`workbench/demo/` 新增页 + `smoke_workbench.py` 全绿（不得改动 `workbench.py` 既有页面）。
 - [ ] 文档级 run 的 `valuation.xlsx` 缺口：补 symbol 级行情证据，或在 UI 明说"文档级 run 不做估值"

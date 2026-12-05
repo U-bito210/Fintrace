@@ -45,7 +45,10 @@ flowchart LR
 | 未实现 | DCF、多 Agent、MCP、产业链（`docs/development/cards/` 里只有设计） |
 | 已知短板 | `workbench.py` 仍是单体；26 条用例需要本地快照（缺失时显式跳过） |
 
-## 5 分钟跑起来
+## 本地跑起来（约 10 分钟，含依赖安装）
+
+需要 **Python 3.11 或以上**（CI 覆盖 3.11 / 3.12；本机在 3.14.7 上从零装过并跑通，见
+[首次运行记录](docs/development/FIRST_RUN_20261205.md)）与 PowerShell 或等价终端。
 
 ~~~powershell
 git clone https://github.com/U-bito210/Fintrace.git
@@ -56,6 +59,13 @@ python -m pip install -r requirements.txt
 python scripts\bootstrap_demo.py
 python -m streamlit run workbench.py
 ~~~
+
+实测耗时（2026-12-05，干净 clone、Python 3.14.7）：建虚拟环境 15 秒，装依赖 **约 6 分钟**
+（取决于网络与缓存），生成演示数据 0.3 秒，Streamlit 首次启动约 25 秒。所以「跑起来」是
+**十分钟级**，不是五分钟——这里如实写。
+
+如果 PowerShell 拒绝执行激活脚本，二选一：`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`，
+或者跳过激活、直接用 `.venv\Scripts\python.exe` 执行后面的命令。
 
 打开 <http://localhost:8501>，按这个顺序看：
 
