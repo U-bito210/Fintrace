@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import re
+from html import escape
+from datetime import datetime
 
 import pandas as pd
 
@@ -353,3 +355,20 @@ def _report_toc_html(text: str) -> str:
     if len(items) > 24:
         note = f'<div class="tocnote">仅显示前 24 个标题 · 共 {len(items)} 个。</div>'
     return f'<div class="tocbox"><div class="cap">目 录</div>{rows}{note}</div>'
+
+
+def _railcard_html(title: str, rows: list[tuple[str, str]]) -> str:
+    """D5 right-rail info card: read-only key/value rows, every value escaped."""
+    body = "".join(
+        f'<div class="railrow"><span class="k">{escape(str(k))}</span>'
+        f'<span class="v">{escape(str(v))}</span></div>'
+        for k, v in rows
+    )
+    return f'<div class="railcard"><h5>{escape(title)}</h5>{body}</div>'
+
+
+def _seconds_between(start, end) -> float | None:
+    try:
+        return round((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds(), 3)
+    except (TypeError, ValueError):
+        return None

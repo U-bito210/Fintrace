@@ -70,7 +70,10 @@
       入口降到 2395 行。再迁 financial_analysis（连同 6 个 _analysis_* 助手与 2 张标签表），
       入口降到 2115 行。再迁 evaluations / tasks / report（`_currency_of` 进 present、
       `_report_toc_html` 进 present、`_latest_validated_agent_report` 进 data），入口降到 1777 行。
-      下一批：valuation_safe / documents / agent_research 与 DEMO 首页区块。
+      再迁 valuation_safe、documents 与 agent_research 整簇（540 行，含账户条与会话轮询；
+      `_railcard_html` / `_seconds_between` 进 present），入口降到 900 行。
+      下一批：DEMO 首页区块（Hero / Problem / Workflow / FeatureCards / CaseStudy /
+      Architecture / demo_cases）与 `main()` 收尾。
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）
 - [ ] 任务队列 SQLite 化（当前本地 JSON + 线程池，适合单机 Demo）

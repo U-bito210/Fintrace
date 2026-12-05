@@ -121,15 +121,32 @@ def test_ui_layer_keeps_the_route_tables():
     assert {"RESEARCH_NEXT_STEPS", "RESEARCH_ROUTE", "RESEARCH_ROUTE_STEP"} <= names
 
 
+def _exports(path: Path) -> set[str]:
+    """模块对外导出的名字：优先 ``__all__``，否则取非下划线的顶层函数。"""
+    tree = _tree(path)
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == "__all__"
+            and isinstance(node.value, ast.List)
+        ):
+            return {
+                elt.value
+                for elt in node.value.elts
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            }
+    return {name for name in _function_names(path) if not name.startswith("_") and name != "render"}
+
+
 def _migrated_pages() -> dict[str, str]:
-    """``workbench/pages/<module>.py`` 里与外层同名的页面函数 → 模块名。"""
+    """``workbench/pages/<module>.py`` 对外导出的页面函数 → 模块名。"""
     pages: dict[str, str] = {}
     for path in sorted((ROOT / "workbench" / "pages").glob("*.py")):
         if path.name == "__init__.py":
             continue
-        for name in _function_names(path):
-            if not name.startswith("_") and name != "render":
-                pages[name] = f"workbench.pages.{path.stem}"
+        for name in _exports(path):
+            pages[name] = f"workbench.pages.{path.stem}"
     return pages
 
 
