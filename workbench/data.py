@@ -196,3 +196,20 @@ def _report_candidates(snapshot: dict) -> list[Path]:
         path.name,
     ))
     return candidates
+
+
+def _latest_validated_agent_report(snapshot_id: str) -> dict | None:
+    """Return the newest passing Agent narrative for one pinned snapshot."""
+    for item in service.list_tasks():
+        if (item.get("kind") != "agent_research" or item.get("snapshot_id") != snapshot_id
+                or item.get("status") != "succeeded"):
+            continue
+        try:
+            task = agent_service.get_agent_task(item["id"])
+        except KeyError:
+            continue
+        validation = task.get("validation") or {}
+        answer = str(task.get("answer") or "").strip()
+        if validation.get("valid") and answer:
+            return task
+    return None

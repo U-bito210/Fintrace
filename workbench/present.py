@@ -7,7 +7,11 @@
 
 from __future__ import annotations
 
+import re
+
 import pandas as pd
+
+from src.llms.model_registry import cost_currency
 
 
 def evidence_id(symbol: str, metric: str, period: str) -> str:
@@ -294,3 +298,58 @@ _PEER_UNAVAILABLE_LABELS = {
     "industry_not_classified": "该股票尚未配置申万一级行业，因此无法确定同行",
     "target_snapshot_missing_peer_inputs": "快照缺少可用的收盘价、总股本或财报期间",
 }
+
+
+def _currency_of(detail_or_model) -> str | None:
+    """Unit of account a cost is denominated in, or ``None`` when unknown.
+
+    Accepts either a model name or an evaluation artifact (a stored
+    ``cost_currency`` wins, then the ``model`` it records).  ``None`` is a real
+    answer here: it is what an unpriced model, or an artifact that predates cost
+    currency tracking, actually knows.  Rendering it as "USD" or as ``$0.00``
+    would turn "unknown" into a number, which is the one thing a cost column
+    must never do.
+    """
+    if isinstance(detail_or_model, str):
+        try:
+            return cost_currency(detail_or_model)
+        except KeyError:
+            return None
+    detail = detail_or_model or {}
+    currency = detail.get("cost_currency")
+    if currency is None:
+        currency = (detail.get("metadata") or {}).get("cost_currency")
+    if currency is None:
+        model = detail.get("model") or (detail.get("metadata") or {}).get("model")
+        if model:
+            try:
+                currency = cost_currency(str(model))
+            except KeyError:
+                currency = None
+    return currency
+
+
+def _report_toc_html(text: str) -> str:
+    """D7 left-rail outline parsed from the report's own markdown headings.
+
+    Purely decorative (no anchor links): it mirrors document structure without
+    re-interpreting content.  Capped at 24 entries with an explicit note.
+    """
+    items = []
+    for line in text.splitlines():
+        matched = re.match(r"^(#{1,3})\s+(.+?)\s*#*\s*$", line)
+        if matched:
+            items.append((len(matched.group(1)), matched.group(2)))
+    if not items:
+        return (
+            '<div class="tocbox"><div class="cap">目 录</div>'
+            '<div class="tocnote">该报告未使用标准标题层级，未生成目录。</div></div>'
+        )
+    rows = "".join(
+        f'<div class="tocitem lv{min(level, 3)}">{escape(title)}</div>'
+        for level, title in items[:24]
+    )
+    note = ""
+    if len(items) > 24:
+        note = f'<div class="tocnote">仅显示前 24 个标题 · 共 {len(items)} 个。</div>'
+    return f'<div class="tocbox"><div class="cap">目 录</div>{rows}{note}</div>'

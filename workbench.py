@@ -180,8 +180,12 @@ from workbench.pages.evidence import evidence  # noqa: E402  (迁出的页面)
 from workbench.pages.overview import overview  # noqa: E402  (迁出的页面)
 from workbench.pages.financials import financials  # noqa: E402  (迁出的页面)
 from workbench.pages.financial_analysis import financial_analysis  # noqa: E402  (迁出的页面)
+from workbench.pages.evaluations import evaluations  # noqa: E402  (迁出的页面)
+from workbench.pages.tasks import tasks  # noqa: E402  (迁出的页面)
+from workbench.pages.report import report  # noqa: E402  (迁出的页面)
 from workbench.pages.market import market  # noqa: E402  (迁出的页面)
 from workbench.present import (  # noqa: E402  (拆分出的呈现助手)
+    _currency_of,
     _annual_income,
     _display_date,
     _display_datetime,
@@ -201,6 +205,7 @@ from workbench.present import (  # noqa: E402  (拆分出的呈现助手)
     scoped_refresh_notice,
     research_quality_copy,
     _hero_sparkline_svg,
+    _report_toc_html,
     describe_refresh_outcome,
 )
 from workbench.ui import (  # noqa: E402  (拆分出的页面外框层)
@@ -347,6 +352,7 @@ DEMO_CASES = {
 
 
 from workbench.data import (  # noqa: E402  (拆分出的数据层)
+    _latest_validated_agent_report,
     _report_candidates,
     _report_matches_snapshot,
     _report_sidecar,
@@ -859,147 +865,10 @@ def valuation_safe(snapshot: dict, metadata: dict) -> None:
 
 
 
-def _latest_validated_agent_report(snapshot_id: str) -> dict | None:
-    """Return the newest passing Agent narrative for one pinned snapshot."""
-    for item in service.list_tasks():
-        if (item.get("kind") != "agent_research" or item.get("snapshot_id") != snapshot_id
-                or item.get("status") != "succeeded"):
-            continue
-        try:
-            task = agent_service.get_agent_task(item["id"])
-        except KeyError:
-            continue
-        validation = task.get("validation") or {}
-        answer = str(task.get("answer") or "").strip()
-        if validation.get("valid") and answer:
-            return task
-    return None
 
 
-def _report_toc_html(text: str) -> str:
-    """D7 left-rail outline parsed from the report's own markdown headings.
-
-    Purely decorative (no anchor links): it mirrors document structure without
-    re-interpreting content.  Capped at 24 entries with an explicit note.
-    """
-    items = []
-    for line in text.splitlines():
-        matched = re.match(r"^(#{1,3})\s+(.+?)\s*#*\s*$", line)
-        if matched:
-            items.append((len(matched.group(1)), matched.group(2)))
-    if not items:
-        return (
-            '<div class="tocbox"><div class="cap">目 录</div>'
-            '<div class="tocnote">该报告未使用标准标题层级，未生成目录。</div></div>'
-        )
-    rows = "".join(
-        f'<div class="tocitem lv{min(level, 3)}">{escape(title)}</div>'
-        for level, title in items[:24]
-    )
-    note = ""
-    if len(items) > 24:
-        note = f'<div class="tocnote">仅显示前 24 个标题 · 共 {len(items)} 个。</div>'
-    return f'<div class="tocbox"><div class="cap">目 录</div>{rows}{note}</div>'
 
 
-def report(snapshot: dict) -> None:
-    agent_report = _latest_validated_agent_report(snapshot["snapshot_id"])
-    candidates = _report_candidates(snapshot)
-    page_head(
-        "研究报告 · 版本化交付工件",
-        "中文研究报告",
-        "真实 Agent 报告" if agent_report else f"本地工件 {len(candidates)} 份" if candidates else "尚未生成",
-    )
-    if agent_report:
-        task_id = agent_report["id"]
-        answer = str(agent_report["answer"])
-        st.markdown(
-            '<div class="statusbar">'
-            '<span class="badge verified">● Agent 生成 · Validator 校验通过</span>'
-            f'<span class="badge snapshot">任务 {escape(str(task_id))}</span>'
-            f'<span class="badge neutral">模型 {escape(str(agent_report.get("model_name") or "未记录"))}</span>'
-            f'<span class="badge neutral">研究截至 {escape(str(agent_report.get("research_as_of") or "未记录"))}</span>'
-            "</div>",
-            unsafe_allow_html=True,
-        )
-        toc_col, doc_col = st.columns([1, 3.4])
-        with toc_col:
-            st.markdown(_report_toc_html(answer), unsafe_allow_html=True)
-            st.download_button(
-                "下载 Agent 研究报告",
-                data=answer,
-                file_name=f"{snapshot['symbol']}_{snapshot['snapshot_id']}_agent_report.md",
-                mime="text/markdown",
-                key=f"download_agent_report_{task_id}",
-                width="stretch",
-            )
-        with doc_col:
-            with st.container(border=True):
-                st.markdown(answer)
-    if not candidates and not agent_report:
-        st.info("该快照尚未生成独立研究报告。请使用受控离线研究流程生成后再查看。")
-        return
-    if not candidates:
-        return
-    if agent_report and candidates:
-        st.divider()
-        st.caption("以下是同一快照的独立离线研究报告。")
-    labels = {path.name: path for path in candidates}
-    selected_name = st.selectbox(
-        "报告版本", list(labels), key=f"report_picker_{snapshot['snapshot_id']}"
-    )
-    report_path = labels[selected_name]
-    report_text = report_path.read_text(encoding="utf-8")
-    metadata_path = _report_sidecar(report_path, str(snapshot["snapshot_id"]))
-    peer_path = report_path.with_suffix(".peer_valuation.json")
-    report_metadata = None
-    if metadata_path is not None and metadata_path.exists():
-        try:
-            report_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            report_metadata = None
-    report_validation = (report_metadata or {}).get("validation", {})
-    peer_metadata = (report_metadata or {}).get("peer_valuation", {})
-    report_status = "通过" if report_validation.get("valid") else "未验证" if report_metadata else "未登记"
-    peer_status = (
-        f"{peer_metadata.get('peer_count', 0)} 家"
-        if peer_metadata.get("available") else "不可用"
-    )
-    st.markdown(
-        '<div class="statusbar">'
-        f'<span class="badge {"verified" if report_status == "通过" else "warning"}">● 报告校验 {report_status}</span>'
-        f'<span class="badge neutral">同行样本 {escape(peer_status)}</span>'
-        f'<span class="badge neutral">Metadata {"已生成" if metadata_path is not None else "缺失"}</span>'
-        f'<span class="badge neutral">同行 JSON {"已生成" if peer_path.exists() else "缺失"}</span>'
-        f'<span class="badge snapshot">{escape(report_path.name)}</span>'
-        "</div>",
-        unsafe_allow_html=True,
-    )
-    toc_col, doc_col = st.columns([1, 3.4])
-    with toc_col:
-        st.markdown(_report_toc_html(report_text), unsafe_allow_html=True)
-        st.download_button("下载 Markdown 报告", report_text, report_path.name, "text/markdown", width="stretch")
-        if metadata_path is not None and metadata_path.exists():
-            st.download_button(
-                "下载报告 metadata",
-                metadata_path.read_text(encoding="utf-8"),
-                metadata_path.name,
-                "application/json",
-                width="stretch",
-            )
-        if peer_path.exists():
-            st.download_button(
-                "下载同行估值 JSON",
-                peer_path.read_text(encoding="utf-8"),
-                peer_path.name,
-                "application/json",
-                width="stretch",
-            )
-    with doc_col:
-        with st.container(border=True):
-            st.markdown(report_text)
-    with st.expander("查看原始 Markdown", expanded=False):
-        st.text_area("只读报告源文本", report_text, height=560, disabled=True)
 
 
 def documents() -> None:
@@ -1205,218 +1074,11 @@ def _document_source_actions(document_id: str, page: int, filename: str) -> None
 
 
 
-def _currency_of(detail_or_model) -> str | None:
-    """Unit of account a cost is denominated in, or ``None`` when unknown.
-
-    Accepts either a model name or an evaluation artifact (a stored
-    ``cost_currency`` wins, then the ``model`` it records).  ``None`` is a real
-    answer here: it is what an unpriced model, or an artifact that predates cost
-    currency tracking, actually knows.  Rendering it as "USD" or as ``$0.00``
-    would turn "unknown" into a number, which is the one thing a cost column
-    must never do.
-    """
-    if isinstance(detail_or_model, str):
-        try:
-            return cost_currency(detail_or_model)
-        except KeyError:
-            return None
-    detail = detail_or_model or {}
-    currency = detail.get("cost_currency")
-    if currency is None:
-        currency = (detail.get("metadata") or {}).get("cost_currency")
-    if currency is None:
-        model = detail.get("model") or (detail.get("metadata") or {}).get("model")
-        if model:
-            try:
-                currency = cost_currency(str(model))
-            except KeyError:
-                currency = None
-    return currency
 
 
-def evaluations() -> None:
-    page_head("评测与消融 · 本地落盘产物", "评测与消融", "未测量不为 0")
-    st.caption("仅展示本地已落盘的评测产物；未测量指标不会以 0 代替。")
-    items = service.list_evaluations()
-    if not items:
-        st.info("尚无可展示的 benchmark 或 ablation 产物。")
-        return
-    labels = {f"{item['kind']} · {item['id']}": item["id"] for item in items}
-    evaluation_id = labels[st.selectbox("评测产物", list(labels), key="evaluation_picker")]
-    detail = service.evaluation_detail(evaluation_id)
-    st.caption(f"版本：{detail.get('metadata', {}).get('benchmark_version') or '未记录'} · 运行时间：{detail.get('metadata', {}).get('run_at') or '未记录'}")
-    if detail["kind"] == "ablation":
-        rows = detail.get("variants", [])
-        if rows:
-            st.markdown(
-                '<div class="sechead"><h4>消融变体</h4>'
-                '<span class="tag">ABLATION · 未测量显式标注</span></div>',
-                unsafe_allow_html=True,
-            )
-            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
-            _ablation_currency = _currency_of(detail)
-            st.caption(
-                f"成本单位：{_ablation_currency}"
-                if _ablation_currency
-                else "成本单位未知（该模型未定价）：成本列不可作为金额解读。"
-            )
-        missing = detail.get("missing_variants", [])
-        if missing:
-            st.warning(f"未测量配置：{', '.join(missing)}")
-        detailed_results = detail.get("detailed_results", {})
-        if detailed_results:
-            st.markdown(
-                '<div class="sechead"><h4>案例级明细</h4>'
-                '<span class="tag">按变体筛选 · 逐案可回放</span></div>',
-                unsafe_allow_html=True,
-            )
-            variant = st.selectbox("查看消融案例", list(detailed_results), key="ablation_variant_picker")
-            cases = detailed_results[variant]
-            st.dataframe(pd.DataFrame([{key: row.get(key) for key in (
-                "case_id", "passed", "tool_f1", "parameters_ok", "evidence_coverage",
-                "validator_intercepted", "error_conclusion_leakage", "latency_seconds", "cost_usd",
-            )} for row in cases]), width="stretch", hide_index=True)
-            case_ids = [row.get("case_id", "unknown") for row in cases]
-            selected_case = st.selectbox("案例详情", case_ids, key="ablation_case_picker")
-            selected = next(row for row in cases if row.get("case_id") == selected_case)
-            st.json({key: value for key, value in selected.items() if key not in {"report"}})
-        return
-    summary = detail.get("summary", {})
-    currency = _currency_of(detail)
-    cost_label = f"总成本（{currency}）" if currency else "总成本（币种未知）"
-    metric_labels = {
-        "tool_f1": "工具路由准确率", "parameter_accuracy": "参数准确率",
-        "evidence_coverage": "Evidence 覆盖率", "e2e_success_rate": "任务成功率",
-        "avg_latency_seconds": "平均延迟（秒）", "total_cost_usd": cost_label,
-        "numeric_accuracy": "数字正确率", "conclusion_leakage_rate": "结论泄漏率",
-        "failure_recovery_rate": "失败恢复率",
-    }
-    rows = [{"指标": label, "值": summary.get(key) if summary.get(key) is not None else "未测量"}
-            for key, label in metric_labels.items()]
-    st.markdown(
-        '<div class="sechead"><h4>评测指标摘要</h4>'
-        '<span class="tag">BENCHMARK · 未测量不为 0</span></div>',
-        unsafe_allow_html=True,
-    )
-    st.dataframe(pd.DataFrame(rows).astype({"值": str}), width="stretch", hide_index=True)
-    regression = detail.get("regression")
-    if regression:
-        (st.success if regression.get("passed") else st.error)(
-            "CI 回归检查通过" if regression.get("passed") else f"CI 回归失败：{regression.get('regressions', [])}"
-        )
-    results = detail.get("results", [])
-    if results:
-        st.markdown(
-            '<div class="sechead"><h4>案例结果</h4>'
-            '<span class="tag">RESULTS · 逐案可回放</span></div>',
-            unsafe_allow_html=True,
-        )
-        st.dataframe(pd.DataFrame([{key: row.get(key) for key in ("case_id", "passed", "tool_f1", "parameters_ok", "evidence_coverage", "latency_seconds", "cost_usd")} for row in results]), width="stretch", hide_index=True)
-        case_ids = [row.get("case_id", "unknown") for row in results]
-        selected_case = st.selectbox("查看案例轨迹", case_ids, key="evaluation_case_picker")
-        selected = next(row for row in results if row.get("case_id") == selected_case)
-        if selected.get("research_state"):
-            st.json(selected["research_state"])
 
 
 @st.fragment(run_every="10s")
-def tasks() -> None:
-    page_head("研究任务 · 版本化快照驱动", "受控研究任务", "无快照只记需求")
-    st.caption("仅对已有版本化快照生成研究；没有快照时，只记录采集需求，不生成任何数值或结论。")
-    st.markdown(
-        '<div class="sechead"><h4>启动受控研究</h4>'
-        '<span class="tag">SNAPSHOT · 版本化快照驱动</span></div>',
-        unsafe_allow_html=True,
-    )
-    with st.form("new_research_task", border=True):
-        symbol = st.text_input("A 股代码", placeholder="例如：600519.SH")
-        submitted = st.form_submit_button("启动受控研究", icon=":material/play_arrow:", width="content")
-    if submitted:
-        try:
-            task = service.start_research(symbol)
-        except ValueError as exc:
-            st.error(f"代码格式无效：{exc}")
-        else:
-            if task["status"] in {"queued", "running"}:
-                st.info(f"任务已进入 {task['status']} 状态：{task['message']}")
-            elif task["status"] in {"completed", "succeeded"}:
-                st.success(f"{task['symbol']} 的研究已生成；可从侧边栏切换到对应快照查看。")
-                load_research.clear()
-            elif task["status"] == "needs_snapshot":
-                st.warning(task.get("message") or "未找到本地版本化快照。")
-                st.code(task.get("next_step", ""), language=None)
-            else:
-                st.error(f"任务状态：{task.get('status', '?')} · {task.get('message') or '—'}")
-    st.markdown(
-        '<div class="sechead"><h4>新公司数据采集</h4>'
-        '<span class="tag">ACQUISITION · 受控离线</span></div>',
-        unsafe_allow_html=True,
-    )
-    st.caption("采集仅在服务端执行。Tushare Token 只从服务器 `.env` 读取；每次采集固定最多 6 次调用，且第一次失败即停止。")
-    with st.form("snapshot_acquisition", border=True):
-        acquisition_symbol = st.text_input("待采集 A 股代码", placeholder="例如：601318.SH", key="acquisition_symbol")
-        start_date, end_date = st.columns(2)
-        with start_date:
-            start = st.date_input("起始日期", value=date.today() - timedelta(days=35), key="acquisition_start")
-        with end_date:
-            end = st.date_input("截止日期", value=date.today(), key="acquisition_end")
-        acquire = st.form_submit_button("采集并固化快照", icon=":material/cloud_download:", width="content")
-    if acquire:
-        if not acquisition_symbol or not acquisition_symbol.strip():
-            st.error("请输入待采集的 A 股代码。")
-        else:
-            try:
-                task = service.collect_snapshot(acquisition_symbol, start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"))
-            except ValueError as exc:
-                st.error(f"无法启动采集：{exc}")
-            else:
-                if task["status"] in {"queued", "running"}:
-                    st.info(f"采集任务已进入 {task['status']} 状态：{task['message']}")
-                elif task["status"] in {"completed", "succeeded"}:
-                    st.success("快照已创建。现在可输入该代码启动受控研究。")
-                    load_research.clear()
-                elif task["status"] == "blocked":
-                    st.warning(task.get("message") or "任务被阻断。")
-                else:
-                    st.error(f"采集未完成：{task.get('message') or '—'}")
-    st.markdown(
-        '<div class="sechead"><h4>任务记录</h4>'
-        '<span class="tag">HISTORY · 可筛选可重跑</span></div>',
-        unsafe_allow_html=True,
-    )
-    history = service.list_tasks()
-    status_options = sorted({item.get("status", "unknown") for item in history})
-    selected_statuses = st.multiselect(
-        "按状态筛选任务", status_options, default=status_options,
-        key="task_status_filter",
-    )
-    if selected_statuses:
-        history = [item for item in history if item.get("status") in selected_statuses]
-    if not history:
-        st.info("尚无任务记录。")
-        return
-    rows = []
-    for task in history:
-        rows.append({"任务 ID": task["id"], "标的": task["symbol"], "状态": task.get("status", "?"),
-                     "创建时间": task.get("created_at", ""),
-                     "说明": task.get("message") or "—"})
-    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
-
-    with st.expander("任务详情、诊断与操作"):
-        task_ids = [item["id"] for item in history]
-        selected_task_id = st.selectbox("任务 ID", task_ids, key="task_history_picker")
-        progress = service.get_task_progress(selected_task_id)
-        diagnostics = service.task_diagnostics(selected_task_id)
-        st.progress(int(progress.get("progress_percent") or 0), text=f"{progress['status']} · {progress.get('current_step') or 'waiting'}")
-        st.json(diagnostics)
-        if diagnostics["status"] in {"queued", "running"}:
-            if st.button("取消任务", icon=":material/cancel:", key=f"cancel_{selected_task_id}"):
-                st.info(service.cancel_task(selected_task_id)["message"])
-                st.rerun()
-        if diagnostics["kind"] in {"offline_research", "snapshot_acquisition"} and diagnostics["status"] in {"failed", "blocked"}:
-            if st.button("安全重跑此任务", icon=":material/replay:", key=f"rerun_{selected_task_id}"):
-                st.success(f"已创建重跑任务 {service.rerun_task(selected_task_id)['id']}。")
-                st.rerun()
 
 
 def _railcard_html(title: str, rows: list[tuple[str, str]]) -> str:
