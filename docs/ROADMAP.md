@@ -57,10 +57,10 @@
 
 ## P3 工程质量
 
-- [~] `workbench.py` 拆分（原 262KB / 5189 行）：已抽出**视觉层**（`APPLE_TOKENS` +
-      `_plotly_template` + `style()`，1478 行 → `workbench/styles.py`）与**数据层**
-      （`load_research` + 11 个 `cached_*`，68 行 → `workbench/data.py`），入口降到 4022 行；
-      `tests/test_workbench_split_guard.py` 用 AST 钉住分层（5 条），冒烟 27/27。
+- [~] `workbench.py` 拆分（原 262KB / 5189 行）：已抽出三层 —— **视觉层**
+      （`APPLE_TOKENS` + `_plotly_template` + `style()`，1478 行）、**数据层**（`load_research` +
+      11 个 `cached_*`，68 行）、**页面外框层**（页头 / 研究路径条 / 跨模块入口，约 140 行），
+      入口降到 3939 行；`tests/test_workbench_split_guard.py` 用 AST 钉住分层（7 条），冒烟 27/27。
       下一批：各页面函数按导航分组迁入 `workbench/pages/`。
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）

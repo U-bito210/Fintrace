@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKBENCH = ROOT / "workbench.py"
 STYLES = ROOT / "workbench" / "styles.py"
 DATA = ROOT / "workbench" / "data.py"
+UI = ROOT / "workbench" / "ui.py"
 
 
 def _tree(path: Path) -> ast.Module:
@@ -99,3 +100,20 @@ def test_data_layer_only_talks_to_the_read_only_service():
     assert ("src.cn", "workbench_service") in imported or ("src.cn.workbench_service", "x") in imported
     modules = {module for module, _name in imported}
     assert "workbench" not in modules, "数据层不得反向 import 入口脚本"
+
+
+def test_ui_layer_owns_the_page_chrome():
+    """页头 / 研究路径条 / 跨模块入口住在 workbench/ui.py，入口只 import。"""
+    entry = _function_names(WORKBENCH)
+    for name in ("page_head", "page_eyebrow", "research_route", "research_next_steps", "_select_page"):
+        assert name not in entry, f"{name} 应住在 workbench/ui.py"
+    imported = _imported_names(WORKBENCH)
+    assert ("workbench.ui", "page_head") in imported
+    assert ("workbench.ui", "research_route") in imported
+    modules = {module for module, _name in _imported_names(UI)}
+    assert "workbench" not in modules, "ui 层不得反向 import 入口脚本"
+
+
+def test_ui_layer_keeps_the_route_tables():
+    names = _assigned_names(UI)
+    assert {"RESEARCH_NEXT_STEPS", "RESEARCH_ROUTE", "RESEARCH_ROUTE_STEP"} <= names
