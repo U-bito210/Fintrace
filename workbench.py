@@ -178,6 +178,8 @@ from workbench.pages.daily_review import daily_review  # noqa: E402  (迁出的�
 from workbench.pages.trace import trace  # noqa: E402  (迁出的页面)
 from workbench.pages.evidence import evidence  # noqa: E402  (迁出的页面)
 from workbench.pages.overview import overview  # noqa: E402  (迁出的页面)
+from workbench.pages.financials import financials  # noqa: E402  (迁出的页面)
+from workbench.pages.market import market  # noqa: E402  (迁出的页面)
 from workbench.present import (  # noqa: E402  (拆分出的呈现助手)
     _annual_income,
     _display_date,
@@ -645,85 +647,6 @@ def header(snapshot: dict, metadata: dict) -> None:
 
 
 
-def market(snapshot: dict) -> None:
-    market_result = cached_research_market(snapshot["snapshot_id"])
-    page_head("市场与行情 · 固定快照价格与成交", "市场与行情", "快照内 bars[] · 非实时")
-    coverage = market_result["adjustment_coverage"]
-    mode = st.segmented_control("复权口径", ["RAW", "QFQ", "HFQ"], default="RAW")
-    if not coverage.get(mode, False):
-        st.info(f"当前固定快照未覆盖 {mode} 口径；未以任何方式补值。")
-        mode = "RAW"
-    market_result = cached_research_market(snapshot["snapshot_id"], mode)
-    bars = pd.DataFrame(market_result["bars"]).sort_values("trade_date")
-    st.caption(" · ".join(f"{basis}：{'已覆盖' if covered else '未覆盖'}" for basis, covered in coverage.items()))
-    if bars.empty:
-        st.warning(
-            f"当前快照在研究截止日 {market_result['research_as_of'][:10]} 前没有可用的 {mode} 行情数据；"
-            "页面不会补零或用其他口径替代。"
-        )
-        return
-    latest = bars.iloc[-1]
-    market_summary = st.columns(4)
-    market_summary[0].metric("最近收盘价", f"¥ {latest.close:,.2f}")
-    market_summary[1].metric("最近交易日", str(latest.trade_date))
-    market_summary[2].metric("行情记录", f"{len(bars)} 条")
-    market_summary[3].metric("研究截止日", market_result["research_as_of"][:10])
-    st.caption(
-        f"当前展示口径：{mode} · 单位：{market_result['unit']} · 成交量：{market_result['volume_unit']} · "
-        f"Provider：{market_result['provider']}"
-    )
-    st.markdown(
-        '<div class="sechead"><h4>当日盘口</h4>'
-        f'<span class="tag">最新交易日读数 · 单位 {market_result["unit"]}</span></div>',
-        unsafe_allow_html=True,
-    )
-    quote_cells = [
-        ("开盘", f"{latest.open:,.2f}", "", ""),
-        ("最高", f"{latest.high:,.2f}", "", ""),
-        ("最低", f"{latest.low:,.2f}", "", ""),
-        ("收盘", f"{latest.close:,.2f}", "", escape(str(latest.evidence_id))),
-        ("成交量", f"{latest.volume:,.0f}", market_result["volume_unit"], ""),
-        ("交易日", escape(str(latest.trade_date)), "", ""),
-    ]
-    st.markdown(
-        '<div class="quotegrid">'
-        + "".join(
-            f'<div class="qcell"><div class="k"><span>{label}</span>'
-            + (f'<span class="ev">{ev}</span>' if ev else "")
-            + f'</div><div class="v">{value}'
-            + (f"<small>{unit}</small>" if unit else "")
-            + "</div></div>"
-            for label, value, unit, ev in quote_cells
-        )
-        + "</div>",
-        unsafe_allow_html=True,
-    )
-    hover = [
-        f"日期: {row.trade_date}<br>开盘: {row.open:.2f}<br>最高: {row.high:.2f}"
-        f"<br>最低: {row.low:.2f}<br>收盘: {row.close:.2f}"
-        f"<br>Evidence ID: {row.evidence_id}<br>价格口径: {row.price_basis}<br>来源: {row.provider}"
-        for row in bars.itertuples()
-    ]
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.72, 0.28])
-    fig.add_trace(go.Candlestick(
-        x=bars.trade_date, open=bars.open, high=bars.high, low=bars.low, close=bars.close,
-        customdata=bars[["evidence_id", "price_basis", "provider"]],
-        hovertext=hover, hoverinfo="text",
-        increasing_line_color=APPLE_TOKENS["quote_up"], decreasing_line_color=APPLE_TOKENS["quote_down"], name="RAW",
-    ), row=1, col=1)
-    fig.add_trace(go.Bar(x=bars.trade_date, y=bars.volume, marker_color=APPLE_TOKENS["surface_chip_translucent"], name="成交量（手）", hovertemplate="日期: %{x}<br>成交量: %{y:,.0f} 手<extra></extra>"), row=2, col=1)
-    fig.add_vline(x=snapshot["research_as_of"][:10], line_dash="dot", line_color=APPLE_TOKENS["ink_muted_48"], annotation_text="研究时点", row=1, col=1)
-    fig.update_layout(height=560, title=f"日线与成交量 / {mode}", xaxis_rangeslider_visible=False, paper_bgcolor=APPLE_TOKENS["canvas"], plot_bgcolor=APPLE_TOKENS["canvas"], margin=dict(l=15,r=15,t=45,b=15), showlegend=False)
-    fig.update_yaxes(title_text="CNY / 股", row=1, col=1)
-    fig.update_yaxes(title_text="手", row=2, col=1)
-    event = st.plotly_chart(fig, width="stretch", on_select="rerun", selection_mode="points", key=f"market_chart_{snapshot['snapshot_id']}")
-    if event.selection.points:
-        point = event.selection.points[0]
-        selected_id = point.get("customdata", [None])[0]
-        if selected_id:
-            st.session_state["selected_evidence_id"] = selected_id
-    st.dataframe(bars.tail(12).sort_values("trade_date", ascending=False)[["trade_date","open","high","low","close","volume"]], width="stretch", hide_index=True, column_config={"trade_date":"交易日","close":st.column_config.NumberColumn("收盘价", format="¥ %.2f"), "volume":"成交量（手）"})
-    st.caption(f"悬浮数据与表格均来自快照 bars[]；最近收盘价证据：{latest.evidence_id}。点击数据点后，Evidence ID 会在跨页面会话中保留。")
 
 
 
@@ -734,112 +657,8 @@ def market(snapshot: dict) -> None:
 
 
 
-def financials(snapshot: dict) -> None:
-    guardrails = cached_research_display_guardrails(snapshot["snapshot_id"])
-    page_head("财务表现 · 已披露财报读数", "财务表现", "已披露口径 · 服务层计算")
-    period_basis = st.segmented_control("期间口径", ["FY", "Q1", "H1", "9M", "TTM"], default="FY")
-    metric = st.segmented_control("展示指标", ["收入", "归母净利润", "净利率"], default="收入")
-    field = {"收入": "revenue", "归母净利润": "net_profit", "净利率": "net_margin"}[metric]
-    financial_result = cached_research_financial_trends(snapshot["snapshot_id"], period_basis)
-    frame = pd.DataFrame(financial_result["points"])
-    issues = financial_result.get("issues", [])
-    future_count = sum(issue.get("code") == "future_disclosure" for issue in issues)
-    missing_count = sum(issue.get("code") == "missing_value" for issue in issues)
-    financial_summary = st.columns(4)
-    financial_summary[0].metric("可用期间", f"{len(frame)} 个")
-    financial_summary[1].metric("研究截止日", financial_result["research_as_of"][:10])
-    financial_summary[2].metric("未来披露排除", f"{future_count} 条")
-    financial_summary[3].metric("缺失字段", f"{missing_count} 项")
-    st.caption(
-        f"当前期间口径：{period_basis} · Provider：{financial_result['provider']} · "
-        "图表只使用 available_as_of 为真的数据。"
-    )
-    if frame.empty:
-        st.info(f"当前快照没有可用的 {period_basis} 财务数据；未进行补零或跨期间推断。")
-        if guardrails["missing_data"]["visible"]:
-            _render_missing_financial_notice(guardrails)
-        if guardrails["future_data"]["visible"]:
-            st.error(f"存在 {guardrails['future_data']['count']} 份晚于研究截止日披露的数据；已排除。")
-        if guardrails["validation_block"]["visible"]:
-            st.error("校验已阻断：不展示确定性结论。")
-        return
-    frame["value"] = frame[field]
-    if field != "net_margin":
-        frame["value"] = frame["value"].apply(lambda value: value / 1e8 if pd.notna(value) else None)
-    frame["evidence_id"] = frame["evidence_ids"].apply(lambda ids: ids.get(field))
-    chart_data = frame.dropna(subset=["value"])
-    title = f"{period_basis} · {metric}"
-    y_title = "%" if field == "net_margin" else f"亿元 {financial_result['currency']}"
-    if chart_data.empty:
-        st.info(f"当前快照的 {period_basis} {metric}未覆盖；未进行补零。")
-    else:
-        chart_data = chart_data.copy()
-        fig = px.bar(
-            chart_data, x="fiscal_period", y="value", text_auto=".1f",
-            custom_data=["evidence_id", "published_at", "provider", "period_basis"],
-            color_discrete_sequence=[APPLE_TOKENS["primary"]],
-        )
-        fig.update_traces(hovertemplate="报告期: %{x}<br>数值: %{y}<br>Evidence ID: %{customdata[0]}<br>披露时间: %{customdata[1]}<br>来源: %{customdata[2]}<br>期间口径: %{customdata[3]}<extra></extra>")
-        fig.update_layout(title=title, height=380, paper_bgcolor=APPLE_TOKENS["canvas"], plot_bgcolor=APPLE_TOKENS["canvas"], margin=dict(l=15,r=15,t=45,b=15), yaxis_title=y_title, xaxis_title="报告期")
-        event = st.plotly_chart(fig, width="stretch", on_select="rerun", selection_mode="points", key=f"financial_chart_{snapshot['snapshot_id']}_{period_basis}_{metric}")
-        if event.selection.points:
-            selected_id = event.selection.points[0].get("customdata", [None])[0]
-            if selected_id:
-                st.session_state["selected_evidence_id"] = selected_id
-    table = frame[["fiscal_period", "published_at", "revenue", "net_profit", "net_margin", "evidence_id"]].copy()
-    table["published_at"] = table["published_at"].apply(_display_date)
-    table["revenue"] = table["revenue"].apply(lambda value: value / 1e8 if pd.notna(value) else None)
-    table["net_profit"] = table["net_profit"].apply(lambda value: value / 1e8 if pd.notna(value) else None)
-    table = table.sort_values("fiscal_period", ascending=False)
-    table_event = st.dataframe(
-        table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
-        key=f"financial_table_{snapshot['snapshot_id']}_{period_basis}_{metric}",
-        column_config={
-            "fiscal_period": "报告期", "published_at": "披露时间",
-            "revenue": st.column_config.NumberColumn("营业收入（亿元）", format="%.2f"),
-            "net_profit": st.column_config.NumberColumn("归母净利润（亿元）", format="%.2f"),
-            "net_margin": st.column_config.NumberColumn("净利率", format="%.2f%%"),
-            "evidence_id": "当前指标 Evidence ID",
-        },
-    )
-    if table_event.selection.rows:
-        selected_id = table.iloc[table_event.selection.rows[0]]["evidence_id"]
-        if selected_id:
-            st.session_state["selected_evidence_id"] = selected_id
-    selected_id = st.session_state.get("selected_evidence_id")
-    if selected_id and selected_id in set(table["evidence_id"].dropna()):
-        selected = next(item for item in cached_research_evidence(snapshot["snapshot_id"])["records"] if item["evidence_id"] == selected_id)
-        with st.container(border=True):
-            st.markdown(f"#### 证据详情 · `{selected_id}`")
-            st.write({"报告期": selected.get("period"), "披露时间": selected.get("published_at"), "来源": selected["provider"], "字段路径": selected.get("field_path")})
-    if guardrails["missing_data"]["visible"]:
-        _render_missing_financial_notice(guardrails)
-    if guardrails["future_data"]["visible"]:
-        st.error(f"存在 {guardrails['future_data']['count']} 份晚于研究截止日披露的数据；已从图表和证据详情中排除。")
-    if guardrails["validation_block"]["visible"]:
-            st.error("校验已阻断：不展示确定性结论，请在证据与校验页修复关键输入或依赖。")
 
 
-def _render_missing_financial_notice(guardrails: dict) -> None:
-    """Explain whether missing fields affect core research or optional metrics."""
-    breakdown = guardrails.get("missing_data_breakdown", {})
-    required_count = int(breakdown.get("required_count", 0))
-    optional_count = int(breakdown.get("optional_count", 0))
-    optional_metrics = ", ".join(breakdown.get("optional_metrics", [])) or "可选指标"
-    total = guardrails["missing_data"]["count"]
-    if required_count:
-        metrics = ", ".join(breakdown.get("required_metrics", [])) or "核心财务指标"
-        st.error(
-            f"存在 {required_count} 个核心字段缺失（{metrics}），另有 {optional_count} 个可选字段缺失；"
-            "相关页面显示为暂无数据，未进行补值。"
-        )
-    elif optional_count:
-        st.info(
-            f"发现 {total} 个缺失值，均属于可选字段（{optional_metrics}）。"
-            "核心收入、归母净利润和估值输入仍有覆盖；页面不会用 0 或模型值补齐。"
-        )
-    else:
-        st.warning(f"存在 {total} 个缺失财务字段；界面显示为暂无数据，未进行补值。")
 
 
 def valuation(snapshot: dict, metadata: dict) -> None:
