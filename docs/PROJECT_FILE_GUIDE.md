@@ -96,7 +96,8 @@ FinTrace-CN/
 ├── THIRD_PARTY_NOTICES.md 第三方依赖与资产合规声明（许可证已逐项核实到官方源）
 ├── LICENSE                Apache-2.0（含上游版权）
 ├── api.py                 版本化 FastAPI（研究 / 任务 / Agent / 每日复盘）
-├── workbench.py           Streamlit 主入口（27 个页面）
+├── workbench.py           Streamlit 主入口（27 个页面；编排 + 页面函数）
+├── workbench/styles.py     视觉层：调色板 / Plotly 模板 / 全局 CSS（从入口抽出）
 ├── conftest.py            把项目根加入 sys.path，保证 import src.* 可用
 ├── pytest.ini             只注册 integration marker；默认只跑离线
 ├── requirements.txt       运行依赖（Python 3.11）
@@ -124,7 +125,7 @@ FinTrace-CN/
 | **`README.md`** | 对外介绍：四层边界、已实现能力清单、架构 mermaid 图、5 分钟运行、API 列表、Docker、测试命令、数据边界、项目来源与二次开发边界。 |
 | **`ARCHITECTURE.md`** | 36 行的精华版架构：核心组件表（领域/Provider/工具/可靠性/Agent 状态/评测）+ 信任边界 + 离线执行 + 审计工件。 |
 | **`api.py`** | FastAPI 应用。所有响应走统一信封 `status: ok\|error` + `data` + `meta` + `error`，`meta` 里必须保留 `snapshot_id`、`provider`、`research_as_of`、`evidence_ids`、`validation_status`。路由清单见第 11 节。 |
-| **`workbench.py`** | Streamlit 主入口，约 3000 行。包含导航分组 `NAV_GROUPS`、`NAVIGATION`（27 页的兼容契约，测试会断言）、样式、以及"研究分析 / 证据与交付 / 任务与评测"各页面的渲染函数。**新增 Demo 页面不要写在这里**，见第 8 节。 |
+| **`workbench.py`** | Streamlit 主入口，约 4100 行（视觉层已抽到 `workbench/styles.py`，见第 8 节）。包含导航分组 `NAV_GROUPS`、`NAVIGATION`（27 页的兼容契约，测试会断言）、样式、以及"研究分析 / 证据与交付 / 任务与评测"各页面的渲染函数。**新增 Demo 页面不要写在这里**，见第 8 节。 |
 | **`conftest.py`** | 只有一件事：把项目根塞进 `sys.path`，让离线测试里 `import src.*` 一定成立。 |
 | **`pytest.ini`** | 只注册 `integration` marker，`asyncio_mode = strict`。默认 `pytest -q` 就是**零成本离线**。 |
 | **`requirements.txt`** | 关键依赖：`openai`/`anthropic`（模型客户端）、`pandas`、`tushare`、`akshare`、`fastapi`/`uvicorn`、`streamlit`/`plotly`、`jieba`（CARD-06 分词，**缺失时自动降级**到确定性空白+CJK 二元切分，离线测试仍可跑）、`reportlab`+`pdfplumber`（PDF fixture 生成与解析）。 |
@@ -327,7 +328,12 @@ FinTrace-CN/
 
 `demo/__init__.py` 是挂载入口，`demo/_shared.py` 是共用呈现助手。
 
-**约定**：新增 Demo 页面**不要改 `workbench.py` 的既有页面函数**——它被测试断言为兼容契约；新页面加进 `workbench/demo/`，由挂载入口统一登记；`NAVIGATION` 的 24 项顺序是测试与深链的契约。
+**拆分进度（2026-12-05）**：入口脚本的视觉层已抽成 `workbench/styles.py`（`APPLE_TOKENS` +
+`_plotly_template` + `style()`，约 1478 行），入口只 `from workbench.styles import ...`。
+`tests/test_workbench_split_guard.py` 用 AST 钉住「哪一层住在哪个文件」，防止抽出去的代码被塞回入口。
+下一批待抽：`cached_*` 服务包装 → 各页面函数按组迁入 `workbench/pages/`。
+
+**约定**：新增 Demo 页面**不要改 `workbench.py` 的既有页面函数**——它被测试断言为兼容契约；新页面加进 `workbench/demo/`，由挂载入口统一登记；`NAVIGATION` 的 27 项顺序是测试与深链的契约。
 
 ---
 
