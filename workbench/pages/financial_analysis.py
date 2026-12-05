@@ -106,7 +106,6 @@ def financial_analysis() -> None:
             )
             if event.selection.rows:
                 st.session_state["analysis_metric_row"] = event.selection.rows[0]
-            selected = st.session_state.get("analysis_metric_row")
         with right:
             st.markdown(
                 '<div class="sechead"><h4>计算过程</h4>'

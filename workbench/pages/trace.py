@@ -6,13 +6,11 @@
 
 from __future__ import annotations
 
-from html import escape
 
 import streamlit as st
 
-from src.cn import agent_service
 
-from workbench.data import _trace_view, cached_research_trace
+from workbench.data import _trace_view
 from workbench.ui import _trace_steps_html, page_head
 
 

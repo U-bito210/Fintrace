@@ -15,6 +15,7 @@ python -m pip install -r requirements-dev.txt
 python scripts\bootstrap_demo.py                     # 生成确定性演示快照
 python -m pytest -q -m "not integration" -p no:cacheprovider
 python scripts\smoke_workbench.py                    # 加载全部工作台页面
+python -m ruff check workbench.py workbench/        # 重构过的工作台层：未用 import / 重定义 / 未用变量
 git diff --check
 ~~~
 

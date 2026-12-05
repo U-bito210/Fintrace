@@ -53,11 +53,15 @@ def _imported_names(path: Path) -> set[tuple[str, str]]:
 
 
 def test_entry_script_no_longer_owns_the_visual_layer():
+    """视觉层归 styles.py；入口只保留它真正用到的那部分 import。
+
+    **只要求入口导入它实际使用的名字**：``style`` 由 ``main()`` 调用，所以必须在；
+    ``APPLE_TOKENS`` 是页面绘图用的，入口不再直接引用，强求导入只会制造未使用 import
+    （ruff 会把它删掉，两边打架）。
+    """
     assert "style" not in _function_names(WORKBENCH), "style() 应住在 workbench/styles.py"
     assert "APPLE_TOKENS" not in _assigned_names(WORKBENCH), "调色板应住在 workbench/styles.py"
-    imported = _imported_names(WORKBENCH)
-    assert ("workbench.styles", "style") in imported
-    assert ("workbench.styles", "APPLE_TOKENS") in imported
+    assert ("workbench.styles", "style") in _imported_names(WORKBENCH)
 
 
 def test_visual_layer_module_is_self_contained():
@@ -151,16 +155,25 @@ def _migrated_pages() -> dict[str, str]:
 
 
 def test_migrated_pages_live_under_workbench_pages():
-    """迁出的页面：入口不再定义它，而是从 workbench.pages 导入。"""
+    """迁出的页面住在 ``workbench/pages/``，且入口仍从这些模块接线。
+
+    **不要求入口导入每一个导出名**：像 ``landing`` 的 Hero/Problem 等区块由 ``demo_cases``
+    在模块内部调用，入口只接它真正调用的名字。强求逐个导入会制造未使用 import，
+    与 ruff 的 F401 检查互相打架。
+    """
     entry = _function_names(WORKBENCH)
     imported = _imported_names(WORKBENCH)
     pages = _migrated_pages()
     assert pages, "至少要有一个迁出的页面"
     for name, module in pages.items():
         assert name not in entry, f"{name} 已迁出，入口不应再定义它"
-        assert (module, name) in imported, f"入口应从 {module} 导入 {name}"
-        page_modules = {each for each, _ in _imported_names(ROOT / "workbench" / "pages" / f"{module.split('.')[-1]}.py")}
-        assert "workbench" not in page_modules, "页面模块不得 import 入口脚本"
+    wired = {module for module, _name in imported if module.startswith("workbench.pages.")}
+    assert wired == set(pages.values()), f"入口与页面模块的接线不一致：{sorted(wired ^ set(pages.values()))}"
+    for module in pages.values():
+        page_imports = {
+            each for each, _ in _imported_names(ROOT / "workbench" / "pages" / f"{module.split('.')[-1]}.py")
+        }
+        assert "workbench" not in page_imports, "页面模块不得 import 入口脚本"
 
 
 def test_shared_render_helpers_moved_to_the_ui_layer():
@@ -170,10 +183,14 @@ def test_shared_render_helpers_moved_to_the_ui_layer():
 
 
 def test_presentation_helpers_live_in_workbench_present():
-    """纯格式化助手（cn_money / evidence_id / 标签…）住在 workbench/present.py。"""
+    """纯格式化助手住在 workbench/present.py；入口不再定义它们。
+
+    入口是否 import 某个助手取决于 ``main()`` 是否直接用它（`cn_money` 现在就只在页面里用），
+    所以这里不钉"入口必须导入"，只钉归属与"不再在入口定义"。
+    """
     entry = _function_names(WORKBENCH)
     for name in ("cn_money", "evidence_id", "dependency_graph_dot", "validation_check_copy"):
         assert name not in entry, f"{name} 应住在 workbench/present.py"
-    assert ("workbench.present", "cn_money") in _imported_names(WORKBENCH)
-    assert "cn_money" in _function_names(PRESENT)
-    assert "evidence_id" in _function_names(PRESENT)
+    functions = _function_names(PRESENT)
+    assert "cn_money" in functions
+    assert "evidence_id" in functions

@@ -41,14 +41,13 @@ from workbench.ui import (
     _select_page,
     _trace_steps_html,
     open_evidence,
-    page_head,
     research_route,
     security_status,
 )
 
 
 def overview(snapshot: dict, metadata: dict) -> None:
-    data, metrics = snapshot["data"], metadata["key_metrics"]
+    _, metrics = snapshot["data"], metadata["key_metrics"]
     bars = pd.DataFrame(cached_research_market(snapshot["snapshot_id"])["bars"]).sort_values("trade_date")
     financial_result = cached_research_financials(snapshot["snapshot_id"])
     statements = pd.DataFrame(financial_result["statements"])

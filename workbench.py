@@ -7,30 +7,19 @@ from __future__ import annotations
 
 import json
 import os
-import importlib
-import re
-from html import escape
 from pathlib import Path
-from datetime import date, datetime, timedelta
 
 import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from src.cn import agent_service
-from src.cn import account_service
 from src.cn import document_service
 from src.cn import workbench_service as service
-from src.cn.demo_data import BLOCKED_DEMO_SNAPSHOT_ID, DEMO_SNAPSHOT_ID
-from src.cn.daily_review.report import render_report_html
 # Cost figures are only money when their unit of account is known; the registry
 # (pure data, no SDK) is the single place that can answer that.
-from src.llms.model_registry import cost_currency
 
 # --- CARD-15 挂载：Demo 页面（新增代码全部在 workbench/demo/ 内）-------------
 # 既有页面函数一行未动，这里只做挂载。导入失败**不静默**：错误会显示在侧栏，
@@ -121,54 +110,25 @@ from workbench.pages.evaluations import evaluations  # noqa: E402  (迁出的页
 from workbench.pages.tasks import tasks  # noqa: E402  (迁出的页面)
 from workbench.pages.report import report  # noqa: E402  (迁出的页面)
 from workbench.pages.documents import documents  # noqa: E402  (迁出的页面)
-from workbench.pages.landing import demo_cases, open_demo_case  # noqa: E402  (迁出的页面)
+from workbench.pages.landing import demo_cases  # noqa: E402  (迁出的页面)
 from workbench.pages.valuation_safe import valuation_safe  # noqa: E402  (迁出的页面)
-from workbench.pages.landing import HeroSection  # noqa: E402  (迁出的页面)
 from workbench.pages.agent_research import (  # noqa: E402  (迁出的页面)
     account_topbar,
     agent_research,
-    agent_research_archive,
-    agent_task_view,
 )
 from workbench.pages.market import market  # noqa: E402  (迁出的页面)
 from workbench.present import (  # noqa: E402  (拆分出的呈现助手)
-    _currency_of,
-    _annual_income,
-    _display_date,
     _display_datetime,
-    _financial_value,
-    _PEER_UNAVAILABLE_LABELS,
     _peer_unavailable_message,
-    evidence_id,
-    cn_money,
     online_refresh_symbols,
-    _agent_event_icon,
     snapshot_choice_label,
     snapshot_picker_label,
-    validation_check_copy,
-    _analysis_picker_order,
-    dependency_graph_dot,
-    _agent_event_label,
     scoped_refresh_notice,
     research_quality_copy,
     _hero_sparkline_svg,
-    _railcard_html,
-    _report_toc_html,
-    _seconds_between,
     describe_refresh_outcome,
 )
 from workbench.ui import (  # noqa: E402  (拆分出的页面外框层)
-    open_evidence,
-    security_status,
-    EVIDENCE_STATUS_LABELS,
-    _ledger_table_html,
-    _trace_steps_html,
-    EVIDENCE_TABLE_ROWS,
-    OVERVIEW_LEDGER_ROWS,
-    OVERVIEW_TRACE_STEPS,
-    RESEARCH_NEXT_STEPS,
-    RESEARCH_ROUTE,
-    RESEARCH_ROUTE_STEP,
     _select_page,
     page_eyebrow,
     page_head,
@@ -287,23 +247,10 @@ def demo_prewarm_controls() -> None:
 
 
 from workbench.data import (  # noqa: E402  (拆分出的数据层)
-    _latest_validated_agent_report,
-    _report_candidates,
-    _report_matches_snapshot,
-    _report_sidecar,
-    _trace_view,
     load_research,
     cached_research_catalog,
-    cached_research_market,
-    cached_research_financials,
-    cached_research_financial_trends,
-    cached_research_evidence,
     cached_research_validation,
     cached_research_readiness,
-    cached_research_valuation,
-    cached_research_overview_insights,
-    cached_research_display_guardrails,
-    cached_research_trace,
 )
 
 
@@ -370,7 +317,7 @@ def switch_to_local_baseline(snapshot_id: str) -> None:
 # Warm paper canvas, serif display type, hairline surfaces.  Chinese
 # rendering uses Sarasa Gothic SC / Noto Serif when available, falling
 # back to system serif/sans so PingFang / Noto resolve natively.
-from workbench.styles import APPLE_TOKENS, style  # noqa: E402  (拆分出的视觉层)
+from workbench.styles import style  # noqa: E402  (拆分出的视觉层)
 
 
 
@@ -481,12 +428,6 @@ def valuation(snapshot: dict, metadata: dict) -> None:
     low_confidence = "peer_count_below_4_low_confidence" in peer["validation"].get("warnings", [])
     note = "样本少于 4 家，仅作低置信度参考。" if low_confidence else "样本数达到基础可比要求，但不构成投资建议。"
     st.caption(f"已纳入 {peer['peer_count']} 家可比公司：{peers}。{note} 同业仅按同一行业、相近快照日期和 TTM 口径筛选。")
-
-
-_PEER_UNAVAILABLE_LABELS = {
-    "industry_not_classified": "该股票尚未配置申万一级行业，因此无法确定同行",
-    "target_snapshot_missing_peer_inputs": "快照缺少可用的收盘价、总股本或财报期间",
-}
 
 
 

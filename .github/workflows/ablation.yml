@@ -50,6 +50,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Lint the workbench layers
+        # 只查未使用的 import / 重定义 / 未使用变量，范围限重构过的工作台层；
+        # src/ 与 tests/ 的历史遗留不在本步展开（见 ruff.toml 注释）。
+        run: python -m ruff check workbench.py workbench/
+
       - name: Bootstrap deterministic demo
         run: python scripts/bootstrap_demo.py
 

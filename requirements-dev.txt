@@ -4,3 +4,4 @@ pytest-asyncio==1.4.0
 httpx==0.28.1
 python-docx==1.2.0  # scripts/build_competition_plan_docx.py 生成提交计划书
 pytest-github-actions-annotate-failures==0.4.2  # CI 上把失败用例写成 annotations，日志要凭据时也能定位
+ruff==0.17.6  # 只跑 F401/F811/F841（见 ruff.toml），范围限 workbench 层
