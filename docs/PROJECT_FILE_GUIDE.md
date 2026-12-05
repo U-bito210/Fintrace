@@ -143,7 +143,7 @@ FinTrace-CN/
 |---|---|
 | `domain.py` | **中立领域 Schema**。`FinancialStatement` 等模型的唯一出处，所有 Provider 都要归一到这里。 |
 | `symbols.py` | A 股代码规范化。内部统一 `600519.SH` / `000333.SZ` / `920xxx.BJ`；由代码前缀推交易所，后缀写错会抛 `UnsupportedSymbolError`。**Provider 的写法只能在适配器边界转换，不许存进快照。** |
-| `periods.py` | 确定性期间转换：`FY` / `Q1` / `H1` / `9M` / `TTM`，含累计→单季推导。 |
+| `periods.py` | 确定性期间转换：`FY` / `Q1` / `H1` / `9M` 累计报表，`Q2/Q3/Q4` 只作为差分结果存在，`TTM`/同比是推导窗口。**两套词表分开**：`supports_period_engine`（能喂引擎的输入标签，仍只收 Q1/H1/9M/FY）与 `is_period_tag`（本项目能表示、能排序的标签）。 |
 | `evidence.py` | **Evidence Ledger**。事实 + 计算 + 依赖 DAG，一切结论的证据都从这里取 ID。 |
 | `valuation.py` | 确定性倍数计算 + CARD-08 三情景（Bear/Base/Bull）× PE/PB/PS + 敏感性矩阵 + Assumption Registry。（1410 行，最核心之一） |
 | `peer_workflow.py` | **同行选择**。`select_peers()` 只保留「同行业 + 同期间 + 有证据」的候选，并记录**每条纳入/剔除的理由**。 |
@@ -295,7 +295,7 @@ FinTrace-CN/
 | `run_agent_ablation.py` | **四变体真实 LLM 消融**（direct_llm / agent_tools / agent_tools_evidence / agent_tools_evidence_validator）。 |
 | `run_real_agent_benchmark.py` | Loop-2 真实模型基准（带成本与预算闸）。 |
 | `check_ablation_thresholds.py` | CI 里的消融产物阈值门禁。 |
-| `measure_prose_derived_phrasing.py` | 量「散文里的派生值（TTM/同比）会被判定器读成什么」：合成夹具三臂矩阵 + 真实答案前后对照（`output/`、`data/` 都不进 Git，缺了就声明跳过），纯离线；决定派生值能否进 `answer_audit` 事实库的依据（见 CHANGELOG v3.10 与 v3.12）。 |
+| `measure_prose_derived_phrasing.py` | 量「散文里的派生值（TTM/单季/同比）会被判定器读成什么」：合成夹具三臂矩阵（含不带口径的 v3.10 陷阱对照）+ 真实答案前后对照 + claim 口径组成 + 窗口层在本地快照上的规模与耗时（`output/`、`data/` 都不进 Git，缺了就声明跳过）；决定派生值能否进 `answer_audit` 事实库、以及窗口层该不该做预算的依据（见 CHANGELOG v3.10、v3.12 与 v3.13）。 |
 
 ### 验证与彩排
 | 脚本 | 用途 |
