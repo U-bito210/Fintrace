@@ -1497,12 +1497,23 @@ def valuation_cases() -> List[Dict[str, Any]]:
 def default_valuation_snapshot(
     cases: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
-    """默认案例：优先茅台的最新时点，没有就用最新时点的第一只。"""
+    """默认案例：优先茅台的最新时点，没有就用最新时点的第一只。
+
+    **标注为缺字段的快照不当默认。** ``bootstrap_demo.py`` 会生成一份故意缺总股本的
+    演示快照（id 含 ``missing``），它的用途是手动切过去看闸门阻断；拿它当默认，打开
+    页面第一眼就是「缺关键输入」，等于把演示卖点变成了默认状态。
+    """
     items = list(cases if cases is not None else valuation_cases())
     if not items:
         return ""
-    preferred = [item for item in items if str(item.get("symbol")) == VALUATION_PREFERRED_SYMBOL]
-    return str((preferred or items)[0]["id"])
+    complete = [
+        item for item in items if "missing" not in str(item.get("id") or "").lower()
+    ]
+    candidates = complete or items
+    preferred = [
+        item for item in candidates if str(item.get("symbol")) == VALUATION_PREFERRED_SYMBOL
+    ]
+    return str((preferred or candidates)[0]["id"])
 
 
 def valuation_view(snapshot_id: str = "") -> Dict[str, Any]:

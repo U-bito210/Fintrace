@@ -917,3 +917,10 @@ def test_normalization_view_reports_an_unknown_case_instead_of_raising():
     payload = service.normalization_view("no-such-case")
     assert payload["status"] == service.STATUS_UNAVAILABLE
     assert payload["reason"]
+def test_valuation_default_never_picks_an_intentionally_broken_case():
+    """缺字段的演示快照只是手动看的对照，不能当默认 —— CI 上只有演示快照时会暴露。"""
+    cases = [
+        {"id": "600519.SH_illustrative_missing_shares_v1", "symbol": "600519.SH", "label": ""},
+        {"id": "600519.SH_illustrative_demo_v1", "symbol": "600519.SH", "label": ""},
+    ]
+    assert service.default_valuation_snapshot(cases) == "600519.SH_illustrative_demo_v1"
