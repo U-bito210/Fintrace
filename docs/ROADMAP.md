@@ -67,8 +67,9 @@
       供 overview 复用），入口降到 3098 行。随后把 overview 依赖的共用助手归位（格式化类进
       present、交互片段进 ui、报告发现进 data），再把 overview 本身（433 行）迁出，
       入口降到 2576 行。再迁 market 与 financials 两页（含 `_render_missing_financial_notice`），
-      入口降到 2395 行。下一批：financial_analysis / valuation_safe / report / tasks /
-      documents / evaluations / agent_research 等页面。
+      入口降到 2395 行。再迁 financial_analysis（连同 6 个 _analysis_* 助手与 2 张标签表），
+      入口降到 2115 行。下一批：valuation_safe / report / tasks / documents / evaluations /
+      agent_research 等页面。
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）
 - [ ] 任务队列 SQLite 化（当前本地 JSON + 线程池，适合单机 Demo）
