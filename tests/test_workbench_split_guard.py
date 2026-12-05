@@ -16,6 +16,7 @@ STYLES = ROOT / "workbench" / "styles.py"
 DATA = ROOT / "workbench" / "data.py"
 UI = ROOT / "workbench" / "ui.py"
 PAGES = ROOT / "workbench" / "pages" / "daily_review.py"
+PRESENT = ROOT / "workbench" / "present.py"
 
 
 def _tree(path: Path) -> ast.Module:
@@ -133,3 +134,13 @@ def test_shared_render_helpers_moved_to_the_ui_layer():
     assert "_ledger_table_html" not in _function_names(WORKBENCH)
     assert "_trace_steps_html" not in _function_names(WORKBENCH)
     assert "_ledger_table_html" in _function_names(UI)
+
+
+def test_presentation_helpers_live_in_workbench_present():
+    """纯格式化助手（cn_money / evidence_id / 标签…）住在 workbench/present.py。"""
+    entry = _function_names(WORKBENCH)
+    for name in ("cn_money", "evidence_id", "dependency_graph_dot", "validation_check_copy"):
+        assert name not in entry, f"{name} 应住在 workbench/present.py"
+    assert ("workbench.present", "cn_money") in _imported_names(WORKBENCH)
+    assert "cn_money" in _function_names(PRESENT)
+    assert "evidence_id" in _function_names(PRESENT)
