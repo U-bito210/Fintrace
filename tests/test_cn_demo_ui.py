@@ -51,8 +51,8 @@ LEGACY_PAGES = (
 
 #: CARD-15 §5（已按 DEMO_FLOW.md v3.2 校正）—— 顺序即导航顺序。
 DEMO_LABELS = (
-    "竞赛主线", "研报纠错", "ACME 约束", "结论护照", "主张-证据图谱",
-    "逻辑脆弱性", "时间重验证", "审计回放", "对抗注入",
+    "竞赛主线", "研报纠错", "ACME 约束", "结论护照", "相对估值",
+    "主张-证据图谱", "逻辑脆弱性", "时间重验证", "审计回放", "对抗注入",
 )
 
 #: 页面 → 支撑卡片。三个创新展示步骤（4b/7b/10b）必须各自有页面 ——
@@ -62,6 +62,7 @@ DEMO_CARDS = {
     "研报纠错": "05",
     "ACME 约束": "22",
     "结论护照": "23",
+    "相对估值": "08",
     "主张-证据图谱": "09",
     "逻辑脆弱性": "24",
     "时间重验证": "25",
@@ -306,6 +307,7 @@ def test_unknown_injection_and_jump_targets_are_reported_not_raised():
         lambda: service.acme_view(),
         lambda: service.passport_view(),
         lambda: service.verify_view(),
+        lambda: service.valuation_view(),
         lambda: service.fragility_view(),
         lambda: service.temporal_view(),
         lambda: service.adversarial_view(),
@@ -756,3 +758,45 @@ def test_prewarm_removes_the_first_build_from_the_page_path():
     assert elapsed < max(2.0, first * 0.25), (
         f"预热没生效：首次 {first:.1f}s，预热后页面仍花了 {elapsed:.1f}s"
     )
+
+# --------------------------------------------------------------------------- #
+# I. 相对估值页（CARD-08 §14）—— 区间来自同行分布，闸门阻断时隐含价必须为空
+# --------------------------------------------------------------------------- #
+from workbench.demo import valuation as valuation_page  # noqa: E402
+
+
+def test_valuation_view_returns_a_snapshot_and_three_methods():
+    payload = service.valuation_view()
+    assert payload["status"] == service.STATUS_OK
+    assert payload["snapshot"]["id"], "服务层必须回报它用的是哪份快照"
+    assert payload["snapshot"]["symbol"] == service.VALUATION_PREFERRED_SYMBOL
+    rows = valuation_page._methods_table(payload)
+    assert [row["方法"] for row in rows] == ["PE", "PB", "PS"]
+    # 页面只读服务层：区间与公式都必须来自 payload，不是页面现算的。
+    assert "valuation_ranges" in payload
+    assert "formulas" in payload
+
+
+def test_valuation_gate_clears_implied_prices_when_blocked():
+    """缺总股本的演示快照必须被闸门拦下，且隐含价被清空而不是保留。"""
+    blocked = "600519.SH_illustrative_missing_shares_v1"
+    payload = service.valuation_view(blocked)
+    assert payload["status"] == service.STATUS_OK
+    assert payload["conclusion_allowed"] is False
+    assert payload["gated_reason"]
+    for interval in (payload.get("valuation_ranges") or {}).values():
+        assert interval.get("implied_price_low") is None
+        assert interval.get("implied_price_median") is None
+        assert interval.get("implied_price_high") is None
+
+
+def test_valuation_view_reports_an_unknown_snapshot_instead_of_raising():
+    payload = service.valuation_view("000000.SZ_19700101_tushare_v1")
+    assert payload["status"] == service.STATUS_UNAVAILABLE
+    assert "19700101" in payload["reason"]
+
+
+def test_valuation_view_declares_the_unwired_scenario_layer():
+    """三情景与敏感性矩阵还没接进只读层 —— 页面必须如实声明，而不是画成已接。"""
+    payload = service.valuation_view()
+    assert "尚未接入" in payload["scenario_note"]

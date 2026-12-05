@@ -1460,6 +1460,93 @@ def adversarial_view(operator: Optional[str] = None) -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# ⑦ 相对估值（CARD-08）—— DEMO_FLOW 步骤 8
+# --------------------------------------------------------------------------- #
+#: 演示里来宾最熟的标的；本地有它最新时点的快照就优先当默认案例。
+VALUATION_PREFERRED_SYMBOL = "600519.SH"
+
+
+def valuation_cases() -> List[Dict[str, Any]]:
+    """可选的快照案例，最新研究时点在前。
+
+    这里的材料是**快照**而不是文档 —— 估值需要行情与股本，文档语料给不出来。
+    按 ``research_as_of`` 倒序，刚刷新的数据自然排在前面。
+    """
+    from . import workbench_service as service
+
+    items = sorted(
+        service.list_research(),
+        key=lambda item: (str(item.get("research_as_of") or ""), str(item.get("id") or "")),
+        reverse=True,
+    )
+    return [
+        {
+            "id": item["id"],
+            "label": (
+                f"{item.get('name') or item.get('symbol')}（{item.get('symbol')}）"
+                f" · {str(item.get('research_as_of') or '')[:10]}"
+            ),
+            "symbol": item.get("symbol"),
+            "research_as_of": item.get("research_as_of"),
+            "provider": item.get("provider"),
+        }
+        for item in items
+    ]
+
+
+def default_valuation_snapshot(
+    cases: Optional[Sequence[Dict[str, Any]]] = None,
+) -> str:
+    """默认案例：优先茅台的最新时点，没有就用最新时点的第一只。"""
+    items = list(cases if cases is not None else valuation_cases())
+    if not items:
+        return ""
+    preferred = [item for item in items if str(item.get("symbol")) == VALUATION_PREFERRED_SYMBOL]
+    return str((preferred or items)[0]["id"])
+
+
+def valuation_view(snapshot_id: str = "") -> Dict[str, Any]:
+    """同行估值读数 + Validator 闸门，**不重算任何数字**。
+
+    ``workbench_service.research_valuation`` 已经做完了"能不能给隐含价"这件事：
+    闸门阻断时它把 ``implied_price*`` 清空并记 ``gated_reason``。本函数只补上快照
+    元信息与就绪检查。
+
+    **未接线的部分如实声明**：Bear/Base/Bull 情景与 PE×EPS、PB×BPS 敏感性矩阵在
+    ``src/cn/valuation.py`` 里已有实现（``build_valuation``），但还没有接进这条只读
+    服务路径 —— 本页展示的是同行分布区间（p25 / 中位 / p75）与闸门，而不是三情景。
+    不把没接的东西画成接过了。
+    """
+    from . import workbench_service as service
+
+    try:
+        cases = valuation_cases()
+        if not cases:
+            return _unavailable("本地没有任何快照；先运行 scripts/bootstrap_demo.py 或采集快照。")
+        chosen = snapshot_id or default_valuation_snapshot(cases)
+        known = {item["id"] for item in cases}
+        if chosen not in known:
+            return _unavailable(f"快照 {chosen} 不在本地快照目录里。")
+        payload = service.research_valuation(chosen)
+        readiness = service.research_readiness(chosen)
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(f"{type(exc).__name__}: {exc}")
+
+    payload["snapshot"] = next(item for item in cases if item["id"] == chosen)
+    payload["readiness"] = {
+        "status": readiness.get("status"),
+        "checks": readiness.get("checks"),
+        "warnings": readiness.get("warnings"),
+        "blocked": readiness.get("blocked"),
+    }
+    payload["scenario_note"] = (
+        "Bear/Base/Bull 情景与敏感性矩阵在 src/cn/valuation.py 中已有实现，"
+        "但尚未接入本只读服务层；本页展示同行分布区间与 Validator 闸门。"
+    )
+    return _envelope(payload, "valuation_status")
+
+
+# --------------------------------------------------------------------------- #
 # 跳转（复用 CARD-01 的定位链路，页面不自己算坐标）
 # --------------------------------------------------------------------------- #
 def jump(

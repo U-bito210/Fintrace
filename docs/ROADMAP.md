@@ -32,7 +32,11 @@
 - [x] **从零按 README 跑通**（2026-12-05）：干净目录、只用 README 里写过的命令，实测 7 分钟
       （依赖安装 6 分钟），修掉三处文档问题，记录见 [FIRST_RUN_20261205.md](development/FIRST_RUN_20261205.md)。
       *未验证：真实 GitHub clone（本机网络拦截）；未做：找第三方真人实测。*
-- [ ] 工作台 4 个缺页：CARD-02 对照 / CARD-08 估值 / CARD-10 备忘录 / CARD-13 并列展示
+- [x] **工作台 CARD-08 相对估值页**（2026-12-05）：`workbench/demo/valuation.py` + 
+      `demo_service.valuation_view`，展示目标倍数、同行分布区间（p25/中位/p75）、公式与证据
+      id、Validator 闸门（缺股本时隐含价被清空）、逐家纳排理由；冒烟 24/24。
+      *未接线：Bear/Base/Bull 情景与敏感性矩阵（`valuation.build_valuation` 已有实现）。*
+- [ ] 工作台其余 3 个缺页：CARD-02 对照 / CARD-10 备忘录 / CARD-13 并列展示
   验收：`workbench/demo/` 新增页 + `smoke_workbench.py` 全绿（不得改动 `workbench.py` 既有页面）。
 - [ ] 文档级 run 的 `valuation.xlsx` 缺口：补 symbol 级行情证据，或在 UI 明说"文档级 run 不做估值"
 
