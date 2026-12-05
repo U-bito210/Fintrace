@@ -731,6 +731,31 @@ class TestNoFalsePositives:
 
         assert _types(findings) == [CheckType.MISSING_CITATION.value]
 
+    def test_a_window_sentence_for_a_period_the_base_lacks_is_not_prescribed(self):
+        """A missing *period within* a window is a gap, not a wrong number.
+
+        The base holds only the windows the engine can produce, so a sentence naming a
+        period with no row of that window stays possible even with every derived period
+        in the base — here a TTM figure for 20249M, beside an as-filed 20249M
+        disclosure. Falling back to the newest row *of that window* would tell the author
+        their figure 「应为」 some other period's value, an error resting on a comparison
+        the checker chose (§9). The window still filters (the sentence cannot borrow the
+        as-filed row); it simply has nothing to say.
+        """
+        facts = [
+            _nf("revenue", 1_100_000, row=1, column=1),
+            _nf("revenue", 1_500_000, row=1, column=2, period_kind=PeriodKind.TTM),
+        ]
+        findings = _run([_claim(
+            metric="revenue", period="20249M", period_basis="TTM",
+            value=1_200_000, value_literal="1,200,000", unit="元",
+            references=["DOC-A#p1"],
+        )], facts)
+
+        assert _types(findings) == [CheckType.MISSING_CITATION.value], findings
+        assert all(item.severity == Severity.WARNING.value for item in findings)
+        assert {item.expected for item in findings} == {"无法核验"}
+
     def test_matching_any_disclosed_column_counts_as_correct(self):
         """Two disclosed columns of one figure is not a contradiction."""
         facts = [
@@ -1448,9 +1473,17 @@ class TestExtractors:
             ("公司滚动年度营业收入为150万元。（来源：DOC-A#p1）", "TTM"),
             ("公司2025年营业收入过去十二个月合计150万元。（来源：DOC-A#p1）", "TTM"),
             ("公司2025年营业收入为150万元。（来源：DOC-A#p1）", None),
+            # 「三季度」 / 「三季报」 name the *document*, whose statements are the
+            # nine-month cumulative — CARD-02 resolves them to 9M and no window follows.
+            ("公司2025年三季度营业收入为150万元。（来源：DOC-A#p1）", None),
+            ("公司2025年三季报营业收入为150万元。（来源：DOC-A#p1）", None),
             # 单季 wording names a period no filing reports (canonical_period refuses
             # Q2/Q3/Q4), so neither path may claim a window for it.
-            ("公司2025年第二季度单季营业收入为150万元。（来源：DOC-A#p1）", None),
+            # A quarter is read off the *period*, not off a wording table, and both
+            # paths resolve the period through the same ``resolve_period_label``.
+            ("公司2025年第二季度单季营业收入为150万元。（来源：DOC-A#p1）", "SINGLE_QUARTER"),
+            ("公司2025年第三季度营业收入为150万元。（来源：DOC-A#p1）", "SINGLE_QUARTER"),
+            ("公司2025年三季报营业收入为150万元。（来源：DOC-A#p1）", None),
         ],
     )
     def test_both_extractors_read_the_window_from_the_words(self, text, expected):
@@ -1462,9 +1495,12 @@ class TestExtractors:
         """
         sentence = DraftSentence(sentence_id="D#s1", document_id="D", text=text)
         rule = extract_claims_rules([sentence])
+        # The model quotes back the period words it saw; the scripted client echoes the
+        # sentence's own period phrase, so both paths are handed the same label.
+        period_label = _echoed_period_label(text)
         payload = json.dumps({"claims": [{
             "sentence_id": "D#s1", "sentence": text,
-            "metric_label": "营业收入", "period_label": "2025年",
+            "metric_label": "营业收入", "period_label": period_label,
             "value_literal": "150", "unit": "万元", "source_reference": "DOC-A#p1",
         }]}, ensure_ascii=False)
         llm = asyncio.run(extract_claims([sentence], _ScriptedClient(payload)))
@@ -1550,6 +1586,26 @@ class TestExtractors:
         ))
         assert outcome.claims[0].scope is None
         assert "不是「合并」或「母公司」" in (outcome.claims[0].reason or "")
+
+
+#: The period label a scripted model echoes back, taken from CARD-05's own draft
+#: table so neither path can be handed a label the other would not produce. A model
+#: writing the canonical key (``2025Q3``) is the common case; the prose fallback is
+#: the narrow one ``resolve_period_label`` documents.
+def _echoed_period_label(text: str) -> str:
+    from src.cn.checker.rule_extractor import _PERIOD_RES, _find_period
+
+    period = _find_period(text)
+    if period:
+        return period
+    for pattern, _token in _PERIOD_RES:
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
+    for phrase in ("滚动年度", "过去十二个月"):
+        if phrase in text:
+            return phrase
+    return "2025年"
 
 
 class _ScriptedClient:

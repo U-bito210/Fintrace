@@ -31,10 +31,31 @@ from typing import Optional, Tuple
 from ..periods import supports_period_engine
 from .models import PeriodKind
 
-_PERIOD_RE = re.compile(r"^(?P<year>\d{4})(?P<kind>Q1|H1|9M|FY)$")
+_YEAR_RE = re.compile(r"^(?P<year>\d{4})年?$")
+
+#: The single quarters, which no filing reports as a statement (the 三季报 is the
+#: nine-month one) but :meth:`src.cn.periods.FinancialPeriodEngine.derive_single_quarters`
+#: produces by differencing.
+#:
+#: **Only a tag, deliberately — no prose alias, and the reason is measured.**
+#: 「第三季度」 / 「三季度」 are cumulative aliases in ``_CN_PERIOD_WORDS``, and the
+#: substring loop that reads them matches by ``word in text``: adding 「三季度」 here
+#: would flip 「2024前三季度」 from ``20249M`` to ``2024Q3``, which is where a filing's
+#: own rows get indexed (``conflict.py`` and
+#: ``documents/parsers/financial_statement.py`` both stamp a 「第三季度报告」 header 9M
+#: for the same reason). A draft that spells a quarter in words is resolved by
+#: CARD-05's own period table and re-rejected here if it ever names a 三季报; a draft
+#: or a derived row that carries the tag is what this set admits.
+_CN_QUARTER_TAGS = ("Q2", "Q3", "Q4")
+
+_PERIOD_RE = re.compile(
+    # ``YYYYQ1`` plus the single quarters above: a Q2/Q3/Q4 key is a window the period
+    # engine *produces*, never a statement it may be handed, so the tag vocabulary is
+    # wider than the input vocabulary by exactly those three.
+    r"^(?P<year>\d{4})(?P<kind>Q1|H1|9M|FY|" + "|".join(_CN_QUARTER_TAGS) + r")$"
+)
 _ISO_DATE_RE = re.compile(r"^(?P<year>\d{4})[-/](?P<month>\d{1,2})[-/](?P<day>\d{1,2})$")
 _CN_DATE_RE = re.compile(r"^(?P<year>\d{4})年(?P<month>\d{1,2})月(?P<day>\d{1,2})日?$")
-_YEAR_RE = re.compile(r"^(?P<year>\d{4})年?$")
 
 
 def _period_from_year_month(year: str, month: str, raw_period: object) -> str:

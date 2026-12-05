@@ -32,7 +32,7 @@ from ..normalization.metrics import is_known_metric, resolve_metric
 from ..normalization.models import Scope
 from ..normalization.periods import canonical_period
 from ..normalization.units import canonical_unit, parse_numeric
-from .facts import period_basis_in_text
+from .facts import period_basis_for_claim
 from .models import ClaimType, DraftClaim
 from .sentences import DraftSentence
 
@@ -40,6 +40,16 @@ EXTRACTOR_LLM = "llm"
 
 #: A period written as nothing but a year — 「2025年」. See :func:`resolve_period_label`.
 _BARE_YEAR_RE = re.compile(r"^\s*(\d{4})\s*年\s*$")
+
+#: Quarter aliases this layer resolves, in order, each anchored by a four-digit year
+#: inside it. 「2025年三季报」 names a *document* — its statements are the nine-month
+#: cumulative — so it is deliberately absent; anything matching one of these patterns
+#: is a quarter a draft is claiming, which only a differenced row can supply.
+_QUARTER_ALIAS_RES = (
+    (re.compile(r"(\d{4})\s*年?\s*(?:第二季度|二季度|Q2)"), "Q2"),
+    (re.compile(r"(\d{4})\s*年?\s*(?:第四季度|四季度|Q4)"), "Q4"),
+    (re.compile(r"(\d{4})\s*年?\s*(?:第三季度|Q3)"), "Q3"),
+)
 
 #: CARD-14 §10: registered, not hard-coded. Both messages are registered because
 #: the *instruction* is prompt content even when it travels in the user turn.
@@ -81,12 +91,30 @@ def resolve_period_label(label: Optional[str]) -> Tuple[Optional[str], Optional[
     Everything else still goes through CARD-02's resolver, and anything it rejects
     is left unresolved rather than guessed. Both extractors call this, so the rule
     path and the model path cannot drift apart on what a period means.
+
+    **The one alias this layer adds is a quarter tag, not a guess.** A draft writes
+    「2025年第二季度」 for a figure no filing prints — the 单季 numbers come from
+    differencing — so a substring-only table would read 「2025年」 and answer ``2025FY``,
+    then condemn a correct quarter sentence against the annual disclosure. The narrow
+    form allowed here is four digits plus 「第X季度」 / 「X季报」 for X in 二/三/四
+    (``2025年前三季度`` keeps resolving to ``20259M`` above it, and CARD-02 is untouched:
+    a 「第三季度报告」 *document* is still the nine-month one). Because the draft table
+    feeds this function only the compact form, the two paths cannot disagree.
     """
     if label is None:
         return None, None
     text = str(label).strip()
     if not text:
         return None, None
+    for pattern, kind in _QUARTER_ALIAS_RES:
+        # Use a full match so ``2025年第三季度报告`` remains the 9M cumulative
+        # filing rather than being truncated to a single-quarter claim.
+        quarter = pattern.fullmatch(text)
+        if quarter:
+            return f"{quarter.group(1)}{kind}", (
+                f"期间 {text!r} 是单季口径（{kind}），该值只能由报表差分得出；"
+                "草稿若引的是累计披露，请改写期间。"
+            )
     try:
         return canonical_period(text, None), None
     except ValueError:
@@ -378,7 +406,7 @@ def _to_claim(item: Dict[str, Any], sentence: DraftSentence) -> DraftClaim:
         # Read off the sentence, not off the model's output: the schema has no
         # window field, and a window the model *claims* saw is exactly the kind of
         # reading a model can hallucinate. The wording is there or it is not.
-        period_basis=period_basis_in_text(sentence.text),
+        period_basis=period_basis_for_claim(sentence.text, period),
         value=value,
         value_literal=value_literal,
         unit=unit,

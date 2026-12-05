@@ -33,6 +33,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from ..analysis.series import newest_version
 from ..normalization.models import Version
 from ..normalization.units import UNIT_SCALES, canonical_unit, unit_scale
+from ..periods import is_period_tag
 
 #: Magnitude ratios that mean "the draft declared a different unit", §7.2. Derived
 #: from the unit ladder itself rather than hard-coded, so 千元/百万元 are covered
@@ -70,29 +71,58 @@ DERIVED_BASES = frozenset({"TTM", "SINGLE_QUARTER", "YOY"})
 #: ``DERIVED_BASES`` so both extractors — the rule twin and the model path — resolve
 #: a window through one function; two resolvers would eventually disagree about what
 #: 「滚动年度」 means, and that disagreement reads as a ``numeric_error`` on a draft
-#: that is correct.
-#:
-#: **Single-quarter wording is deliberately absent, and the reason is measured.** A
-#: 单季 figure is named by a period no filing reports: CARD-02's ``canonical_period``
-#: accepts Q1/H1/9M/FY only, so 「2025年第二季度」 resolves to ``2025FY`` (verified:
-#: ``resolve_period_label('2025Q2') -> (None, None)``). Tagging that claim
-#: ``SINGLE_QUARTER`` would compare a Q2 number against the annual row. The fix
-#: belongs to period resolution, not to this table.
+#: that is correct. Single-quarter windows are **not** in this table: they are read
+#: off the period tag, not off wording, because 「2025年第二季度」 is a single-quarter
+#: claim even when the sentence never says 单季. See :func:`window_for_period`.
 PERIOD_BASIS_RES = (
     (re.compile(
         r"(?<![A-Za-z])TTM(?![A-Za-z])|滚动年度|滚动十二个月|过去十二个月|最近四个季度|近四季"
     ), "TTM"),
 )
 
+#: Period *tags* that can only mean a single quarter. A snapshot never projects one: the
+#: statements are FY/H1/9M/Q1, and CARD-02's 纠偏 2 deliberately keeps a 摘要表「本报告期」
+#: single-quarter value as a cross-checking ``NormalizedFact`` rather than projecting it
+#: into ``FinancialStatement`` (measured: not one Q2/Q3/Q4 period key among the statement
+#: rows of the 145 local snapshots — the count is printed by
+#: ``scripts/measure_prose_derived_phrasing.py``). So a quarter sentence is answered
+#: either by :meth:`src.cn.periods.FinancialPeriodEngine.derive_single_quarters` or by a
+#: document-pipeline fact whose ``period_kind`` is ``SINGLE_QUARTER`` (a quarterly 摘要表
+#: 的本报告期 column), and both carry the same tag rather than an inferred one.
+#: Q1 is deliberately absent: a 一季报 discloses Q1 as a cumulative statement, so
+#: 「2025年第一季度」 stays an as-filed claim and must keep matching the 合并利润表 row.
+QUARTER_WINDOW_TAGS = ("Q2", "Q3", "Q4")
+
+
+def window_for_period(period_key: Optional[str]) -> Optional[str]:
+    """``2025Q3`` → ``SINGLE_QUARTER``; every other tag implies no window.
+
+    Only a tag this module can produce counts, so a malformed period string is never
+    read as a window.
+    """
+    text = str(period_key or "")
+    if not is_period_tag(text):
+        return None
+    return "SINGLE_QUARTER" if text[4:] in QUARTER_WINDOW_TAGS else None
+
+
+def period_basis_for_claim(
+    text: object, period_key: Optional[str]
+) -> Optional[str]:
+    """The window a sentence asks about: its own wording, else what its period means.
+
+    Wording wins where both exist (「2025年第二季度TTM」 declares a rolling window and a
+    quarter anchor; no engine row can satisfy that pair, and the checker says so
+    rather than picking one). Neither present means an as-filed claim, and the
+    checker then compares against as-filed rows only — that asymmetry is the guard
+    v3.10 measured, where one shared ``(metric, period)`` key holding a disclosure and
+    a TTM value let a fabricated number pass.
+    """
+    return period_basis_in_text(text) or window_for_period(period_key)
+
 
 def period_basis_in_text(text: object) -> Optional[str]:
-    """The derived window a sentence names, or ``None`` when it names none.
-
-    Only wording counts: a claim with no window word is an as-filed claim, and the
-    checker then compares it against as-filed disclosures only. That asymmetry is
-    the guard v3.10 measured — one shared ``(metric, period)`` key holding both a
-    disclosure and a TTM value let a fabricated number pass.
-    """
+    """The window a sentence names *in words*, or ``None`` when it names none."""
     body = str(text or "")
     for pattern, basis in PERIOD_BASIS_RES:
         if pattern.search(body):
@@ -504,6 +534,21 @@ class FactIndex:
         fallback = _primary_of(same_figure) or self.primary(metric, basis=basis)
         if fallback is None:
             return MatchOutcome("unverifiable", detail=f"事实库中没有指标 {metric} 的任何披露")
+        if basis and period_key is not None and not same_figure:
+            # The declared period has no row *in this window* at all. For an as-filed
+            # claim the base is the full disclosure set, so a missing period means the
+            # draft named one the filings never report; for a window claim the base is
+            # whatever the engine could derive, which is not necessarily that period.
+            # Pointing the sentence at another period's value would build an error on a
+            # comparison the checker chose (§9) — say what is missing instead of
+            # prescribing a number.
+            return MatchOutcome(
+                "unverifiable",
+                detail=(
+                    f"事实库中没有 {period_key} 的 {basis} 口径行——窗口过滤只允许句子跟"
+                    "同口径的披露相比，而这里没有可比的那一期，无法核验（不等于错误）。"
+                ),
+            )
         return MatchOutcome(
             "absent",
             disclosure=fallback,
@@ -689,9 +734,13 @@ __all__ = [
     "Disclosure",
     "FactIndex",
     "MatchOutcome",
+    "PERIOD_BASIS_RES",
+    "QUARTER_WINDOW_TAGS",
     "ReferenceIndex",
     "derived_basis",
     "format_amount",
     "format_percent",
+    "period_basis_for_claim",
     "period_basis_in_text",
+    "window_for_period",
 ]

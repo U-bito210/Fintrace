@@ -26,7 +26,7 @@ from ..normalization.models import Scope
 from ..normalization.units import UNIT_SCALES, canonical_unit, parse_numeric
 from .checker import is_forward_looking
 from .extractor import EXTRACTOR_LLM, ExtractionOutcome, resolve_period_label
-from .facts import period_basis_in_text
+from .facts import period_basis_for_claim
 from .models import ClaimType, DraftClaim
 from .sentences import DraftSentence
 
@@ -54,11 +54,23 @@ _PERIOD_RES = (
     (re.compile(r"(\d{4})\s*年?\s*前三季度"), "9M"),
     (re.compile(r"(\d{4})\s*年?\s*第一季度"), "Q1"),
     (re.compile(r"(\d{4})\s*年?\s*(?:一季报|Q1)"), "Q1"),
+    #: The single quarters. Order inside this tuple is load-bearing, because the first
+    #: pattern that matches wins: 「第三季度」 is listed here as ``Q3`` while CARD-02's
+    #: own table — and the line below — keep reading the *bare* 「三季度」 and any
+    #: 「三季度报告」 as the nine-month cumulative, which is what a filing of that name
+    #: actually reports. A draft quoting a quarter number is a quarter claim; what this
+    #: produces is a ``YYYYQ3`` key plus a ``SINGLE_QUARTER`` window, which only an
+    #: engine-derived row can satisfy — so a wrong quarter is judged against the
+    #: quarter rather than silently against nine months of it.
+    (re.compile(r"(\d{4})\s*年?\s*(?:第二季度|二季度|Q2)"), "Q2"),
+    (re.compile(r"(\d{4})\s*年?\s*(?:第四季度|四季度|Q4)"), "Q4"),
+    (re.compile(r"(\d{4})\s*年?\s*(?:第三季度(?!报告)|Q3)"), "Q3"),
+    (re.compile(r"(\d{4})\s*年?\s*(?:三季报|第三季度报告)"), "9M"),
     (re.compile(r"(\d{4})\s*年度?"), "FY"),
 )
-#: The window a sentence names *in words* is resolved by ``facts.period_basis_in_text``,
-#: shared with the model-path extractor — see ``PERIOD_BASIS_RES`` there for why only
-#: TTM wording counts.
+#: The window a sentence names *in words*, plus the one its period tag already
+#: implies — both resolved by ``facts.period_basis_for_claim``, shared with the
+#: model-path extractor so neither can drift from the other.
 _REFERENCE_RES = (
     re.compile(r"[（(]\s*(?:来源|见|参见|详见)\s*[:：]?\s*(?P<ref>[^）)]+)[）)]"),
     re.compile(r"(?:来源|见|参见|详见)\s*[:：]?\s*(?P<ref>[\w.-]+\.pdf\s*(?:第\s*\d+\s*页|#p\d+)?)", re.IGNORECASE),
@@ -119,7 +131,7 @@ def _claim_from_sentence(sentence: DraftSentence) -> Optional[DraftClaim]:
     value_match = _VALUE_RE.search(text)
     growth_match = _GROWTH_RE.search(text)
     period = _find_period(text)
-    period_basis = period_basis_in_text(text)
+    period_basis = period_basis_for_claim(text, period)
     multiple = _find_multiple(text)
     causal = _CAUSAL_RE.search(text) or _REVERSE_CAUSAL_RE.search(text)
     forward = is_forward_looking(text)

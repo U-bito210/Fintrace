@@ -12,7 +12,7 @@ from src.cn.checker.answer_audit import (
     AUDIT_STATUS,
     MAX_STORED_FINDINGS,
     audit_answer,
-    derived_ttm_facts,
+    derived_window_facts,
     facts_from_snapshot,
 )
 from src.validation import check_source_is_model_free, checker_module_source
@@ -74,12 +74,17 @@ def _income(period: str, revenue: float, available_at: str) -> dict:
     }
 
 
-#: A filing history that *can* produce TTM rows, so the window filter has something
+#: A filing history that *can* produce window rows, so the window filter has something
 #: to filter. Every number below is hand-checkable:
 #:   TTM(2025 前三季度) = 20259M + 2024FY − 20249M = 900 + 1,000 − 800 = 1,100 亿元
 #:   TTM(2025 上半年)   = 2025H1 + 2024FY − 2024H1 = 700 + 1,000 − 500 = 1,200 亿元
 #:   TTM(2024FY)        = the annual filing itself = 1,000 亿元
-#: 2025Q1 has no 2024Q1 to complete its window, so it must yield no row.
+#:   单季 2024Q3 = 20249M − 2024H1 = 800 − 500 = 300 亿元
+#:   单季 2024Q4 = 2024FY − 20249M = 1,000 − 800 = 200 亿元
+#:   单季 2025Q1 = Q1 报表本身 = 300 亿元（单源，账本不为它铸造计算记录）
+#:   单季 2025Q2 = 2025H1 − 2025Q1 = 700 − 300 = 400 亿元
+#:   单季 2025Q3 = 20259M − 2025H1 = 900 − 700 = 200 亿元
+#: 2025Q1 has no 2024Q1 to complete its TTM window, so it yields no TTM row.
 NINE_MONTH_SNAPSHOT = {
     "snapshot_id": "600519.SH_ttm_v1",
     "symbol": "600519.SH",
@@ -143,38 +148,85 @@ def test_a_correct_derived_figure_is_flagged_and_that_is_the_documented_limit() 
 
 
 def test_the_engine_rows_join_the_base_under_the_ledgers_ids() -> None:
-    """``derived_ttm_facts`` must not invent identifiers.
+    """``derived_window_facts`` must not invent identifiers, nor widen silently.
 
-    ``EvidenceLedger.add_derived_periods`` mints ``calc_ttm_{metric}_{period}`` for a
-    combined row and reuses the disclosed ``fact_…`` id for an annual filing that is
-    its own TTM. Same rule here, or a finding would cite an evidence id that no
-    ledger has ever produced.
+    ``EvidenceLedger.add_derived_periods`` mints ``calc_ttm_…`` / ``calc_sq_…`` for a
+    differenced row and reuses the disclosed ``fact_…`` id when one filing *is* the
+    window (an annual report is its own TTM; a 一季报 is its own Q1). Same rule here,
+    or a finding would cite an evidence id that no ledger has ever produced. The third
+    assertion is the composition the envelope carries, so a base that grew is a stated
+    fact rather than a quiet widening.
     """
-    rows, warnings = derived_ttm_facts(NINE_MONTH_SNAPSHOT)
+    rows, warnings, composition = derived_window_facts(NINE_MONTH_SNAPSHOT)
 
     assert warnings == []
     assert {row.normalized_fact_id: row.value for row in rows} == {
+        "fact_600519_SH_revenue_2024FY": 100_000_000_000.0,
         "calc_ttm_revenue_20259M": 110_000_000_000.0,
         "calc_ttm_revenue_2025H1": 120_000_000_000.0,
-        "fact_600519_SH_revenue_2024FY": 100_000_000_000.0,
+        "calc_sq_revenue_2024Q3": 30_000_000_000.0,
+        "calc_sq_revenue_2024Q4": 20_000_000_000.0,
+        "fact_600519_SH_revenue_2025Q1": 30_000_000_000.0,
+        "calc_sq_revenue_2025Q2": 40_000_000_000.0,
+        "calc_sq_revenue_2025Q3": 20_000_000_000.0,
     }
-    assert {row.period_basis for row in rows} == {"TTM"}
-    assert {row.period_key for row in rows} == {"20259M", "2025H1", "2024FY"}
+    assert {
+        (row.period_key, row.period_basis) for row in rows
+    } == {
+        ("2024FY", "TTM"), ("20259M", "TTM"), ("2025H1", "TTM"),
+        ("2024Q3", "SINGLE_QUARTER"), ("2024Q4", "SINGLE_QUARTER"),
+        ("2025Q1", "SINGLE_QUARTER"), ("2025Q2", "SINGLE_QUARTER"),
+        ("2025Q3", "SINGLE_QUARTER"),
+    }
+    assert composition == {
+        "window_values": 8,
+        "ttm_periods": 3,
+        "ttm_values": 3,
+        "quarter_periods": 5,
+        "quarter_values": 5,
+    }
+
+
+def test_every_differenced_quarter_period_stays_in_the_base() -> None:
+    """An answer may cite 2024第三季度 as legitimately as the current quarter.
+
+    A budget that kept only the newest period was tried first and measured away: across
+    the 145 local snapshots the whole window layer is at most 422 values beside the 381
+    disclosed values of the same snapshot, and the slowest single call costs 3.7 ms
+    (``scripts/measure_prose_derived_phrasing.py``), so keeping every period buys real
+    coverage for nothing worth measuring. Dropping the older ones would have made a
+    *correct* two-year-old quarter figure read as something the audit cannot see — the
+    last assertion is what that claim rests on.
+    """
+    rows, _warnings, composition = derived_window_facts(NINE_MONTH_SNAPSHOT)
+    quarters = {row.period_key for row in rows if row.period_basis == "SINGLE_QUARTER"}
+
+    assert quarters == {"2024Q3", "2024Q4", "2025Q1", "2025Q2", "2025Q3"}
+    assert composition["quarter_periods"] == 5
 
 
 def test_a_ttm_row_is_knowable_only_after_its_newest_input() -> None:
     """The window is 20259M + 2024FY − 20249M; the last of those lands 2025-10-30."""
-    rows, _warnings = derived_ttm_facts(NINE_MONTH_SNAPSHOT)
+    rows, _warnings, _composition = derived_window_facts(NINE_MONTH_SNAPSHOT)
     by_id = {row.normalized_fact_id: row for row in rows}
 
     assert by_id["calc_ttm_revenue_20259M"].available_at == "2025-10-30T00:00:00+08:00"
 
 
+def test_a_single_quarter_row_is_knowable_only_after_its_newest_input() -> None:
+    """2025Q3 = 20259M − 2025H1, and the nine-month filing (2025-10-30) makes it known."""
+    rows, _warnings, _composition = derived_window_facts(NINE_MONTH_SNAPSHOT)
+    by_id = {row.normalized_fact_id: row for row in rows}
+
+    assert by_id["calc_sq_revenue_2025Q3"].available_at == "2025-10-30T00:00:00+08:00"
+
+
 def test_a_statement_after_the_cutoff_contributes_no_window() -> None:
     """2025FY arrives on 2026-04-28, ten days after the research date.
 
-    Its annual filing would otherwise be its own TTM row and could condemn — or
-    bless — a figure nobody could have known yet.
+    Its annual filing would otherwise be its own TTM row *and* the newest quarter
+    (2025Q4 = FY − 9M) — either could condemn, or bless, a figure nobody could have
+    known yet.
     """
     import copy
 
@@ -182,10 +234,16 @@ def test_a_statement_after_the_cutoff_contributes_no_window() -> None:
     late = _income("2025FY", 130_000_000_000.0, "2026-04-28T00:00:00+08:00")
     payload["data"]["statements"].append(late)
 
-    rows, _warnings = derived_ttm_facts(payload)
+    rows, _warnings, composition = derived_window_facts(payload)
+    keys = {row.period_key for row in rows}
 
-    assert "2025FY" not in {row.period_key for row in rows}
-    assert len(rows) == 3
+    assert keys == {
+        "2024FY", "20259M", "2025H1",
+        "2024Q3", "2024Q4", "2025Q1", "2025Q2", "2025Q3",
+    }
+    assert "2025FY" not in keys
+    assert "2025Q4" not in keys
+    assert composition["quarter_periods"] == 5
 
 
 def test_a_named_ttm_figure_is_now_judged_against_ttm_rows() -> None:
@@ -197,8 +255,83 @@ def test_a_named_ttm_figure_is_now_judged_against_ttm_rows() -> None:
     result = _audit("公司2025年前三季度TTM营业收入为 1,100.00 亿元。", NINE_MONTH_SNAPSHOT)
 
     assert result["claims_extracted"] == 1
-    assert result["derived_values_in_base"] == 3
+    assert result["derived_values_in_base"] == 8
     assert result["error_findings"] == 0, result["findings"]
+
+
+def test_a_single_quarter_figure_is_judged_against_the_quarter_only() -> None:
+    """400 亿元 = 2025H1 − 2025Q1: a quarter no filing prints as a statement row.
+
+    Before the quarter tag was representable, 「2025年第二季度」 resolved to ``2025FY`` and
+    a correct quarter number was compared against the annual disclosure. The expected
+    value names the *quarter* key, so a finding cannot be misread as a nine-month
+    correction, and the evidence id is the differenced row's, not a filing's.
+    """
+    right = _audit("公司2025年第二季度营业收入为 400.00 亿元。", NINE_MONTH_SNAPSHOT)
+    wrong = _audit("公司2025年第二季度营业收入为 450.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    assert right["error_findings"] == 0, right["findings"]
+    numeric = [f for f in wrong["findings"] if f["check_type"] == "numeric_error"]
+    assert numeric, wrong["findings"]
+    assert numeric[0]["expected"] == "40,000,000,000元（2025Q2）"
+    assert numeric[0]["evidence_ids"] == ["calc_sq_revenue_2025Q2"]
+
+
+def test_an_older_quarter_is_answered_by_its_own_row() -> None:
+    """Coverage the budget would have thrown away: 2024Q3 is judged, not shrugged at.
+
+    2024Q3 (= 800 − 500 = 300 亿元) is a two-year-old differenced quarter, and a
+    research answer does cite those. With the whole derivation in the base it matches
+    its own row; the same sentence one 亿 higher is a ``numeric_error`` pointed at
+    2024Q3 — not at whatever newest quarter the base happened to keep.
+    """
+    right = _audit("公司2024年第三季度营业收入为 300.00 亿元。", NINE_MONTH_SNAPSHOT)
+    wrong = _audit("公司2024年第三季度营业收入为 350.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    assert right["error_findings"] == 0, right["findings"]
+    numeric = [f for f in wrong["findings"] if f["check_type"] == "numeric_error"]
+    assert numeric, wrong["findings"]
+    assert numeric[0]["expected"] == "30,000,000,000元（2024Q3）"
+    assert numeric[0]["evidence_ids"] == ["calc_sq_revenue_2024Q3"]
+
+
+def test_a_quarter_sentence_cannot_borrow_the_cumulative_row() -> None:
+    """The window still filters by kind when the base holds every period.
+
+    「2024年前三季度」 quoting 300 亿元 claims a *cumulative* figure; 300 亿元 is real
+    (it is 2024Q3 and also the disclosed 2025Q1) but it is not what the nine-month
+    window holds, so the sentence comes back ``period_error`` pointed at the 800 亿元
+    the nine-month disclosure actually reports. Widening the base adds rows to compare
+    against; it does not loosen what a period is allowed to mean.
+    """
+    wrong_cumulative = _audit(
+        "公司2024年前三季度营业收入为 300.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    flagged = [
+        f for f in wrong_cumulative["findings"]
+        if f["check_type"] in {"numeric_error", "period_error"}
+    ]
+    assert [f["check_type"] for f in flagged] == ["period_error"], (
+        wrong_cumulative["findings"])
+    assert flagged[0]["expected"] == "80,000,000,000元（20249M）"
+
+
+def test_a_first_quarter_stays_an_as_filed_disclosure() -> None:
+    """Q1 is a *reported* statement, so 「2025年第一季度」 is not a derived window.
+
+    The engine does difference out a Q1 row (a 一季报 is its own quarter), but a draft
+    naming the first quarter is quoting a filing that exists, and the as-filed row is
+    what answers it — see ``QUARTER_WINDOW_TAGS``. Pinning this here keeps a future
+    "consistency" edit from putting Q1 into the window vocabulary and turning ordinary
+    first-quarter sentences into ones the base cannot answer.
+    """
+    result = _audit("公司2025年第一季度营业收入为 300.00 亿元。", NINE_MONTH_SNAPSHOT)
+
+    assert result["error_findings"] == 0, result["findings"]
+    cited = [f for f in result["findings"] if f["evidence_ids"]]
+    assert cited == [] or all(
+        "fact_600519_SH_revenue_2025Q1" in f["evidence_ids"] for f in cited
+    ), result["findings"]
 
 
 def test_a_fabricated_ttm_figure_is_still_a_numeric_error() -> None:
@@ -245,9 +378,10 @@ def test_a_ttm_growth_claim_is_not_recomputed_from_as_filed_rows() -> None:
 def test_an_unusable_income_row_is_declared_and_the_rest_stay_auditable() -> None:
     """One bad row must not cost the audit its whole window layer.
 
-    The engine needs 2024H1 only for the 2025H1 window, so dropping that row loses
-    exactly one row and says so — the nine-month window keeps being checked, and the
-    envelope carries the reason instead of quietly having fewer facts.
+    The engine needs 2024H1 for the 2025H1 TTM and for the 2024Q3 quarter, so dropping
+    it loses exactly those two and says so — the nine-month window keeps being checked,
+    the newest quarter is still there, and the envelope carries the reason instead of
+    quietly having fewer facts.
     """
     import copy
 
@@ -256,10 +390,14 @@ def test_an_unusable_income_row_is_declared_and_the_rest_stay_auditable() -> Non
         if item["fiscal_period"] == "2024H1":
             item["unexpected_provider_key"] = 1
 
-    rows, warnings = derived_ttm_facts(payload)
+    rows, warnings, composition = derived_window_facts(payload)
     result = _audit("公司2025年前三季度TTM营业收入为 1,100.00 亿元。", payload)
 
-    assert {row.period_key for row in rows} == {"20259M", "2024FY"}
+    assert {row.period_key for row in rows} == {
+        "2024FY", "20259M", "2024Q4", "2025Q1", "2025Q2", "2025Q3",
+    }
+    assert composition["ttm_periods"] == 2
+    assert composition["quarter_periods"] == 4
     assert any(item.startswith("derived_row_unusable:2024H1") for item in warnings)
     assert result["derivation_warnings"] == warnings[:6]
     assert result["error_findings"] == 0, result["findings"]
@@ -279,15 +417,17 @@ def test_a_duplicated_period_keeps_the_last_row() -> None:
         _income("20259M", 95_000_000_000.0, "2025-10-31T00:00:00+08:00")
     )
 
-    rows, warnings = derived_ttm_facts(payload)
+    rows, warnings, composition = derived_window_facts(payload)
     by_key = {row.period_key: row.value for row in rows}
 
     assert warnings == []
     assert by_key["20259M"] == 115_000_000_000.0      # 950 + 1,000 − 800
     assert len([row for row in rows if row.period_key == "20259M"]) == 1
+    assert composition["window_values"] == 8
+    assert by_key["2025Q3"] == 25_000_000_000.0       # 950 − 700: every window moves with it
 
 
-def test_no_window_rows_means_the_ttm_sentence_is_unverified_not_passed() -> None:
+def test_no_window_rows_means_a_window_sentence_is_unverified_not_passed() -> None:
     """``SNAPSHOT`` carries no ``statement_type``, so nothing is derivable.
 
     The audit has to keep working and say plainly that it could not build any window:
@@ -299,6 +439,7 @@ def test_no_window_rows_means_the_ttm_sentence_is_unverified_not_passed() -> Non
     assert result["status"] == AUDIT_STATUS
     assert result["error_findings"] == 0
     assert any("推不出任何 TTM 行" in item for item in result["caveats"])
+    assert any("推不出任何单季行" in item for item in result["caveats"])
 
 
 def test_figures_inside_tables_reach_no_verdict() -> None:

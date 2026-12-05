@@ -14,13 +14,32 @@ from typing import Dict, Iterable, List, Literal, Optional, Tuple
 from .domain import FinancialStatement
 
 
-_PERIOD = re.compile(r"^(?P<year>\d{4})(?P<kind>Q1|H1|9M|FY)$")
+#: Tags a *filing* reports: A-share flow statements are cumulative or annual, and
+#: those are the only rows the engine may be handed.
+_CUMULATIVE_KINDS = ("Q1", "H1", "9M", "FY")
+#: Tags this module can produce *and* order: ``derive_single_quarters`` emits
+#: ``YYYYQ2``/``Q3``/``Q4``, so a derived row's own tag is representable even though
+#: no filing carries it.
+#: ``YYYYQ1`` — the first quarter, which is both a single quarter and what a 一季报
+#: discloses as a standalone cumulative statement. Ordered first so the ordinary
+#: within-year sequence stays monotonic without a special case.
+_PERIOD_KINDS = ("Q1", "Q2", "Q3", "Q4", "H1", "9M", "FY")
+_REPRESENTABLE = re.compile(
+    r"^(?P<year>\d{4})(?P<kind>" + "|".join(_PERIOD_KINDS) + r")$"
+)
+_INPUT = re.compile(
+    r"^(?P<year>\d{4})(?P<kind>" + "|".join(_CUMULATIVE_KINDS) + r")$"
+)
 _FLOW_TYPES = {"income", "cashflow"}
-_PERIOD_KINDS = ("Q1", "H1", "9M", "FY")
 
 
 def supports_period_engine(fiscal_period: str | None) -> bool:
-    """Return ``True`` iff the fiscal-period tag can feed the period engine.
+    """Return ``True`` iff the tag is a *statement input* the engine may be handed.
+
+    Only cumulative filings count (Q1/H1/9M/FY): a single quarter is something this
+    module **produces**, never something a filing discloses, so feeding ``"2025Q2"``
+    in as an input row would let a derived value become a derivation input and
+    difference it a second time.
 
     Snapshots occasionally carry a placeholder like ``"2026UNKNOWN"`` when a
     provider omitted ``end_type`` for a recent IPO filing; the engine itself
@@ -29,7 +48,22 @@ def supports_period_engine(fiscal_period: str | None) -> bool:
     exception downstream — dropping the noisy row keeps TTM derivations
     deterministic and the page renderable.
     """
-    return bool(fiscal_period) and bool(_PERIOD.fullmatch(str(fiscal_period)))
+    return bool(fiscal_period) and bool(_INPUT.fullmatch(str(fiscal_period)))
+
+
+def is_period_tag(fiscal_period: object) -> bool:
+    """Whether a tag is representable here at all, input **or derived**.
+
+    The distinction matters because ``derive_single_quarters`` hands back ``2025Q2``
+    and every consumer that orders or keys those rows needs the wider vocabulary:
+    without it ``period_sort_key`` fell through to ``(0, 0, text)`` for a derived tag,
+    i.e. earlier than any real fiscal year — the shape v3.9 measured when sorting by
+    ``fiscal_period`` pinned the "newest" quarter to Q1. :func:`newest_row` is not
+    exposed to it (it orders by the filings a row consumed), but a prose audit that
+    cannot name the period cannot judge a sentence about it either. Do not use this
+    where a *filing* row is required — that is :func:`supports_period_engine`.
+    """
+    return bool(_REPRESENTABLE.fullmatch(str(fiscal_period or "").strip()))
 
 
 def period_sort_key(fiscal_period: object) -> Tuple[int, int, str]:
@@ -57,7 +91,8 @@ class DerivedPeriod:
 
 
 def _parse_period(fiscal_period: str) -> Tuple[int, str]:
-    match = _PERIOD.fullmatch(fiscal_period)
+    """Parse a *statement input* tag. Derived rows are built, never parsed back in."""
+    match = _INPUT.fullmatch(fiscal_period)
     if not match:
         raise PeriodEngineError(f"Unsupported fiscal period '{fiscal_period}'.")
     return int(match.group("year")), match.group("kind")
@@ -150,13 +185,15 @@ class FinancialPeriodEngine:
         return results
 
 
-def _newest(rows: List[DerivedPeriod]) -> Optional[DerivedPeriod]:
+def newest_row(rows: List[DerivedPeriod]) -> Optional[DerivedPeriod]:
     """Newest row by the newest filing it consumed, not by its own tag.
 
-    ``period_sort_key`` only understands as-filed tags (Q1/H1/9M/FY): a derived
-    Q2/Q3/Q4 label comes back as ``(0, 0, …)`` and would never win, so sorting on
-    ``fiscal_period`` silently pins the newest quarter to Q1 (measured in v3.9).
-    A derived row is only as current as its newest input.
+    ``period_sort_key`` used to understand as-filed tags (Q1/H1/9M/FY) only: a derived
+    Q2/Q3/Q4 label came back as ``(0, 0, …)`` and would never win, so sorting on
+    ``fiscal_period`` silently pinned the newest quarter to Q1 (measured in v3.9).
+    The tag vocabulary has since been widened — and this rule stays, because a derived
+    row is only as current as its **newest input**, which is a property of the filings
+    it consumed, not of the label on it.
     """
     if not rows:
         return None
@@ -180,8 +217,8 @@ def latest_derived_rows(
         if item.statement_type == "income" and supports_period_engine(item.fiscal_period)
     ]
     rows: Dict[str, Optional[DerivedPeriod]] = {
-        "ttm": _newest(FinancialPeriodEngine.derive_ttm(income, "income")),
-        "single_quarter": _newest(
+        "ttm": newest_row(FinancialPeriodEngine.derive_ttm(income, "income")),
+        "single_quarter": newest_row(
             FinancialPeriodEngine.derive_single_quarters(income, "income")
         ),
     }
