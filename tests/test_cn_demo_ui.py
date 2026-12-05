@@ -52,7 +52,7 @@ LEGACY_PAGES = (
 #: CARD-15 §5（已按 DEMO_FLOW.md v3.2 校正）—— 顺序即导航顺序。
 DEMO_LABELS = (
     "竞赛主线", "研报纠错", "ACME 约束", "结论护照", "相对估值",
-    "主张-证据图谱", "逻辑脆弱性", "时间重验证", "审计回放", "对抗注入",
+    "主张-证据图谱", "逻辑脆弱性", "投资备忘录", "时间重验证", "审计回放", "对抗注入",
 )
 
 #: 页面 → 支撑卡片。三个创新展示步骤（4b/7b/10b）必须各自有页面 ——
@@ -65,6 +65,7 @@ DEMO_CARDS = {
     "相对估值": "08",
     "主张-证据图谱": "09",
     "逻辑脆弱性": "24",
+    "投资备忘录": "10",
     "时间重验证": "25",
     "审计回放": "12",
     "对抗注入": "26",
@@ -308,6 +309,7 @@ def test_unknown_injection_and_jump_targets_are_reported_not_raised():
         lambda: service.passport_view(),
         lambda: service.verify_view(),
         lambda: service.valuation_view(),
+        lambda: service.memo_view(),
         lambda: service.fragility_view(),
         lambda: service.temporal_view(),
         lambda: service.adversarial_view(),
@@ -800,3 +802,43 @@ def test_valuation_view_declares_the_unwired_scenario_layer():
     """三情景与敏感性矩阵还没接进只读层 —— 页面必须如实声明，而不是画成已接。"""
     payload = service.valuation_view()
     assert "尚未接入" in payload["scenario_note"]
+# --------------------------------------------------------------------------- #
+# J. 投资备忘录页（CARD-10 §14）—— 空段落如实为空，句级三态不许缺标
+# --------------------------------------------------------------------------- #
+def test_memo_view_has_all_eleven_sections_and_reports_coverage():
+    payload = service.memo_view()
+    assert payload["status"] == service.STATUS_OK
+    assert len(payload["sections"]) == 11
+    coverage = payload["coverage"]
+    assert coverage["sections"] == 11
+    assert coverage["writable"] + len(coverage["data_unavailable"]) == 11
+
+
+def test_memo_view_leaves_input_starved_sections_empty_instead_of_filling_them():
+    """演示语料没有估值与催化剂输入：这两节必须是空的 data_unavailable。"""
+    payload = service.memo_view()
+    empty = payload["coverage"]["data_unavailable"]
+    assert "valuation" in empty
+    for section in payload["sections"]:
+        if section["section_id"] in empty:
+            assert section["sentences"] == []
+            assert section["data_status"] != "ok"
+
+
+def test_every_memo_assertion_sentence_carries_a_tier_marking():
+    payload = service.memo_view()
+    tiers = set()
+    for section in payload["sections"]:
+        for sentence in section["sentences"]:
+            if sentence["structural"]:
+                assert sentence["claim_type"] is None
+                continue
+            assert sentence["claim_type"] in {"fact", "inference", "opinion"}
+            tiers.add(sentence["claim_type"])
+    assert tiers, "备忘录至少要有一条真正的断言句"
+
+
+def test_memo_view_reports_an_unknown_case_instead_of_raising():
+    payload = service.memo_view("no-such-case")
+    assert payload["status"] == service.STATUS_UNAVAILABLE
+    assert payload["reason"]

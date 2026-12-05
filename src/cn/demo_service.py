@@ -1547,6 +1547,43 @@ def valuation_view(snapshot_id: str = "") -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# ⑧ 投资备忘录（CARD-10）—— DEMO_FLOW 步骤 12，最终交付物
+# --------------------------------------------------------------------------- #
+def memo_view(key: str = DEFAULT_FILING_KEY) -> Dict[str, Any]:
+    """十一节备忘录 + 句级 fact/inference/opinion 标注 + 证据附录。
+
+    用的是 ``template_narrator``（确定性选取既有 claim），**零 LLM**：同样的输入
+    每次得到同样的备忘录，回放才对得上。缺输入的段落如实记 ``data_unavailable``，
+    不补句子 —— 演示语料没有估值输入，所以「估值」「催化剂」两节现在就是空的。
+    """
+    from .memo import build_memo
+
+    try:
+        state = _filing(key)
+        memo = build_memo(
+            state.analysis,
+            graph=state.graph,
+            document_id=state.document_id,
+            symbol=str(getattr(state.document, "company", "") or state.case.key),
+            as_of=str(getattr(state.analysis, "as_of", "") or ""),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(f"{type(exc).__name__}: {exc}")
+
+    payload = memo.to_dict()
+    payload["case"] = _case_brief(state)
+    sections = payload.get("sections") or []
+    payload["coverage"] = {
+        "sections": len(sections),
+        "writable": sum(1 for item in sections if item.get("data_status") == "ok"),
+        "data_unavailable": [
+            item.get("section_id") for item in sections if item.get("data_status") != "ok"
+        ],
+    }
+    return _envelope(payload, "memo_status")
+
+
+# --------------------------------------------------------------------------- #
 # 跳转（复用 CARD-01 的定位链路，页面不自己算坐标）
 # --------------------------------------------------------------------------- #
 def jump(

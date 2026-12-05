@@ -85,7 +85,7 @@ macOS / Linux 把激活换成 `source .venv/bin/activate`、路径分隔符换�
 - PE / PB / PS 同行估值、IQR 离群处理、金融机构适用性边界；
 - 年报 PDF 解析、表格定位、研报 Claim 抽取与 13 类纠错（规则判定，模型零参与）；
 - 主张-证据图谱、结论护照五态校验、脆弱性与时间重验证；
-- FastAPI 契约、Streamlit 工作台（24 页）、A 股每日复盘；
+- FastAPI 契约、Streamlit 工作台（25 页）、A 股每日复盘；
 - 证据包导出与审计回放，以及可重放的 Run Manifest。
 
 ## 怎么验证它
@@ -119,7 +119,7 @@ src/agents/       工具契约与提示词注册表（21 个工具，提示词�
 src/validation/   确定性校验器（15 个）
 src/llms/         厂商中立的模型客户端（模型元数据唯一来源）
 api.py            FastAPI（统一 status/data/meta/error 信封）
-workbench.py      Streamlit 主入口（24 页）
+workbench.py      Streamlit 主入口（25 页）
 scripts/          采集、构建、评测、冒烟、彩排
 tests/            离线单元 / 契约 / Golden 用例
 docs/             运行说明、架构、评测、开发文档与任务卡

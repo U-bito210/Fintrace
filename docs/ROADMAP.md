@@ -36,7 +36,10 @@
       `demo_service.valuation_view`，展示目标倍数、同行分布区间（p25/中位/p75）、公式与证据
       id、Validator 闸门（缺股本时隐含价被清空）、逐家纳排理由；冒烟 24/24。
       *未接线：Bear/Base/Bull 情景与敏感性矩阵（`valuation.build_valuation` 已有实现）。*
-- [ ] 工作台其余 3 个缺页：CARD-02 对照 / CARD-10 备忘录 / CARD-13 并列展示
+- [x] **工作台 CARD-10 投资备忘录页**（2026-12-05）：`workbench/demo/memo.py` +
+      `demo_service.memo_view`，十一节 + 句级三态标注 + 证据附录 + 结论回图谱；缺输入的
+      「估值 / 催化剂」两节如实 `data_unavailable`，不补句子；冒烟 25/25。
+- [ ] 工作台其余 2 个缺页：CARD-02 对照 / CARD-13 并列展示
   验收：`workbench/demo/` 新增页 + `smoke_workbench.py` 全绿（不得改动 `workbench.py` 既有页面）。
 - [ ] 文档级 run 的 `valuation.xlsx` 缺口：补 symbol 级行情证据，或在 UI 明说"文档级 run 不做估值"
 
