@@ -51,7 +51,7 @@ LEGACY_PAGES = (
 
 #: CARD-15 §5（已按 DEMO_FLOW.md v3.2 校正）—— 顺序即导航顺序。
 DEMO_LABELS = (
-    "竞赛主线", "研报纠错", "ACME 约束", "结论护照", "相对估值",
+    "竞赛主线", "研报纠错", "ACME 约束", "来源冲突", "结论护照", "相对估值",
     "主张-证据图谱", "逻辑脆弱性", "投资备忘录", "时间重验证", "审计回放", "对抗注入",
 )
 
@@ -61,6 +61,7 @@ DEMO_CARDS = {
     "竞赛主线": "05/12",
     "研报纠错": "05",
     "ACME 约束": "22",
+    "来源冲突": "13",
     "结论护照": "23",
     "相对估值": "08",
     "主张-证据图谱": "09",
@@ -306,6 +307,7 @@ def test_unknown_injection_and_jump_targets_are_reported_not_raised():
         lambda: service.corrections(),
         lambda: service.graph_view(),
         lambda: service.acme_view(),
+        lambda: service.conflict_view(),
         lambda: service.passport_view(),
         lambda: service.verify_view(),
         lambda: service.valuation_view(),
@@ -842,3 +844,26 @@ def test_memo_view_reports_an_unknown_case_instead_of_raising():
     payload = service.memo_view("no-such-case")
     assert payload["status"] == service.STATUS_UNAVAILABLE
     assert payload["reason"]
+# --------------------------------------------------------------------------- #
+# K. 来源冲突页（CARD-13 §14）—— 并列两侧 + 覆盖必须留痕
+# --------------------------------------------------------------------------- #
+def test_conflict_view_shows_both_sides_of_one_arbitration():
+    payload = service.conflict_view()
+    assert payload["status"] == service.STATUS_OK
+    sides = payload["sides"]
+    assert len(sides) == 2
+    values = {side["value"] for side in sides}
+    assert values == {900000.0, 1000000.0}
+    assert [side["selected"] for side in sides].count(True) == 1
+
+
+def test_conflict_view_proves_the_override_was_not_silent():
+    payload = service.conflict_view()
+    assert payload["ok"] is True
+    assert payload["no_silent_override"] is True
+    record = payload["conflict"]
+    assert record["selected_source"] != record["superseded_source"]
+    assert record["status"] == "RESOLVED"
+    assert record["rule_id"] == "rule.regulatory_correction_supersedes_prior"
+    assert payload["summary"]["unresolved"] == 0
+    assert "VERSION_SUPERSESSION" in payload["summary"]["by_change_kind"]

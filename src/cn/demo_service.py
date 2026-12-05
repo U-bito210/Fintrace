@@ -1584,6 +1584,70 @@ def memo_view(key: str = DEFAULT_FILING_KEY) -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# ⑨ 来源冲突（CARD-13）—— DEMO_FLOW 步骤 5，并列展示与"不静默覆盖"
+# --------------------------------------------------------------------------- #
+#: CARD-13 的失败注入场景编号：旧财报 + 更正公告（真实夹具对）。
+CONFLICT_SCENARIO_ID = 5
+
+
+def conflict_view() -> Dict[str, Any]:
+    """并列展示一次真实裁决：同一口径上两个来源各说各话，谁被选中、旧值去了哪。
+
+    **为什么用场景 5 而不是演示 filing。** 演示语料的单一文档内部没有跨来源冲突，
+    硬造一对就是编数据。场景 5 用的是仓库里已提交的真实夹具对
+    （`annual_05_reclassification.pdf` + `announcement_04_correction.pdf`）：
+    2024 年营业收入 900,000 → 1,000,000 元，走的是 CARD-13 的
+    `rule.regulatory_correction_supersedes_prior`。它只往临时目录写注册表，
+    重复渲染不会改动仓库。
+
+    返回值在信封里补齐并列展示要用的两侧字段与"没有静默覆盖"的判据；**判据本身
+    由记录算出来**（选定来源 ≠ 被替代来源、且被替代来源留痕），不是页面自己说的。
+    """
+    payload = run_injection(CONFLICT_SCENARIO_ID)
+    if payload.get("status") != STATUS_OK:
+        return payload
+
+    from .conflict import STATUS_RESOLVED
+
+    evidence = payload.get("evidence") or {}
+    record = evidence.get("conflict") or {}
+    if not record:
+        return _unavailable("场景 5 没有产出可展示的冲突记录（更正对可能未解析出来）。")
+
+    payload["conflict"] = record
+    payload["summary"] = evidence.get("summary") or {}
+    payload["pair"] = evidence.get("pair") or {}
+    payload["rule_id"] = evidence.get("rule_id") or record.get("reason")
+    payload["rule_expected"] = evidence.get("rule_expected")
+    selected, superseded = record.get("selected_source"), record.get("superseded_source")
+    payload["sides"] = [
+        {
+            "side": "A",
+            "source": record.get("source_a"),
+            "source_class": record.get("source_class_a"),
+            "candidate": record.get("candidate_a"),
+            "value": record.get("value_a"),
+            "selected": bool(selected) and selected == record.get("source_a"),
+        },
+        {
+            "side": "B",
+            "source": record.get("source_b"),
+            "source_class": record.get("source_class_b"),
+            "candidate": record.get("candidate_b"),
+            "value": record.get("value_b"),
+            "selected": bool(selected) and selected == record.get("source_b"),
+        },
+    ]
+    payload["no_silent_override"] = bool(
+        record.get("status") == STATUS_RESOLVED
+        and selected
+        and superseded
+        and selected != superseded
+    )
+    return payload
+
+
+# --------------------------------------------------------------------------- #
 # 跳转（复用 CARD-01 的定位链路，页面不自己算坐标）
 # --------------------------------------------------------------------------- #
 def jump(

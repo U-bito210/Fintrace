@@ -96,7 +96,7 @@ FinTrace-CN/
 ├── THIRD_PARTY_NOTICES.md 第三方依赖与资产合规声明（许可证已逐项核实到官方源）
 ├── LICENSE                Apache-2.0（含上游版权）
 ├── api.py                 版本化 FastAPI（研究 / 任务 / Agent / 每日复盘）
-├── workbench.py           Streamlit 主入口（25 个页面）
+├── workbench.py           Streamlit 主入口（26 个页面）
 ├── conftest.py            把项目根加入 sys.path，保证 import src.* 可用
 ├── pytest.ini             只注册 integration marker；默认只跑离线
 ├── requirements.txt       运行依赖（Python 3.11）
@@ -124,7 +124,7 @@ FinTrace-CN/
 | **`README.md`** | 对外介绍：四层边界、已实现能力清单、架构 mermaid 图、5 分钟运行、API 列表、Docker、测试命令、数据边界、项目来源与二次开发边界。 |
 | **`ARCHITECTURE.md`** | 36 行的精华版架构：核心组件表（领域/Provider/工具/可靠性/Agent 状态/评测）+ 信任边界 + 离线执行 + 审计工件。 |
 | **`api.py`** | FastAPI 应用。所有响应走统一信封 `status: ok\|error` + `data` + `meta` + `error`，`meta` 里必须保留 `snapshot_id`、`provider`、`research_as_of`、`evidence_ids`、`validation_status`。路由清单见第 11 节。 |
-| **`workbench.py`** | Streamlit 主入口，约 3000 行。包含导航分组 `NAV_GROUPS`、`NAVIGATION`（25 页的兼容契约，测试会断言）、样式、以及"研究分析 / 证据与交付 / 任务与评测"各页面的渲染函数。**新增 Demo 页面不要写在这里**，见第 8 节。 |
+| **`workbench.py`** | Streamlit 主入口，约 3000 行。包含导航分组 `NAV_GROUPS`、`NAVIGATION`（26 页的兼容契约，测试会断言）、样式、以及"研究分析 / 证据与交付 / 任务与评测"各页面的渲染函数。**新增 Demo 页面不要写在这里**，见第 8 节。 |
 | **`conftest.py`** | 只有一件事：把项目根塞进 `sys.path`，让离线测试里 `import src.*` 一定成立。 |
 | **`pytest.ini`** | 只注册 `integration` marker，`asyncio_mode = strict`。默认 `pytest -q` 就是**零成本离线**。 |
 | **`requirements.txt`** | 关键依赖：`openai`/`anthropic`（模型客户端）、`pandas`、`tushare`、`akshare`、`fastapi`/`uvicorn`、`streamlit`/`plotly`、`jieba`（CARD-06 分词，**缺失时自动降级**到确定性空白+CJK 二元切分，离线测试仍可跑）、`reportlab`+`pdfplumber`（PDF fixture 生成与解析）。 |
@@ -300,7 +300,7 @@ FinTrace-CN/
 ### 验证与彩排
 | 脚本 | 用途 |
 |---|---|
-| `smoke_workbench.py` | **冒烟：加载工作台全部 25 个页面**，输出 `25/25 pages clean`。不需要先启动 Streamlit。 |
+| `smoke_workbench.py` | **冒烟：加载工作台全部 26 个页面**，输出 `26/26 pages clean`。不需要先启动 Streamlit。 |
 | `rehearse_demo.py` | **把 5 分钟彩排从主观走查变成能跑的清单**（841 行，对照 DEMO_FLOW，`--strict` 更严）。 |
 
 ---
@@ -313,6 +313,7 @@ FinTrace-CN/
 | 模块 | 页面 | 对应 DEMO_FLOW 环节 |
 |---|---|---|
 | `demo/acme.py` | ACME 约束 | 步骤 4b（创新展示一） |
+| `demo/conflict.py` | 来源冲突并列展示 | 步骤 5（并列裁决 + 不静默覆盖） |
 | `demo/corrections.py` | 研报纠错 | 步骤 6+7（★高潮一） |
 | `demo/passport.py` | 结论护照 | 步骤 7b（★核心动作） |
 | `demo/valuation.py` | 相对估值 | 步骤 8（同行区间 + Validator 闸门） |
@@ -475,7 +476,7 @@ output/                    报告 .md/.json、快照质量清单、评测与消�
 # 离线全量回归（默认，零成本、无网络）
 python -m pytest -q -m "not integration" -p no:cacheprovider
 
-# 工作台冒烟（25 页）
+# 工作台冒烟（26 页）
 python scripts/smoke_workbench.py
 
 # Demo 剧本自检

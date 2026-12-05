@@ -39,7 +39,10 @@
 - [x] **工作台 CARD-10 投资备忘录页**（2026-12-05）：`workbench/demo/memo.py` +
       `demo_service.memo_view`，十一节 + 句级三态标注 + 证据附录 + 结论回图谱；缺输入的
       「估值 / 催化剂」两节如实 `data_unavailable`，不补句子；冒烟 25/25。
-- [ ] 工作台其余 2 个缺页：CARD-02 对照 / CARD-13 并列展示
+- [x] **工作台 CARD-13 来源冲突页**（2026-12-05）：`workbench/demo/conflict.py` +
+      `demo_service.conflict_view`，用已提交的真实夹具对（annual_05 + announcement_04）并列
+      展示 900,000 → 1,000,000 的裁决、规则 id 与「旧值留痕」判据；冒烟 26/26。
+- [ ] 工作台最后 1 个缺页：CARD-02 口径对照
   验收：`workbench/demo/` 新增页 + `smoke_workbench.py` 全绿（不得改动 `workbench.py` 既有页面）。
 - [ ] 文档级 run 的 `valuation.xlsx` 缺口：补 symbol 级行情证据，或在 UI 明说"文档级 run 不做估值"
 
