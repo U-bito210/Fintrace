@@ -30,9 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # 3.14 暂不在矩阵里：本机干净 clone（Python 3.14.7 + 干净 venv）全量 1874 passed，
-        # 但 GitHub 的 3.14 作业在同一套步骤上失败，且该次日志需要凭据才能读取，尚未定位。
-        # 没定位就不把失败作业挂在 CI 上，见 docs/ROADMAP.md 的 3.14 条目。
+        # 3.14 暂不在矩阵里：本机干净 clone（3.14.7 + 干净 venv）全量 1874 passed，
+        # 但 GitHub 的 3.14 作业红过一次；同一批失败也落在 3.11 与 3.13 上，重跑全绿，
+        # 所以更像是偶发而不是版本差异。失败用例已通过 annotations 暴露，定位后再加回。
         python-version: ["3.11", "3.12", "3.13"]
 
     steps:
