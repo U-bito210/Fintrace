@@ -11,10 +11,14 @@ from __future__ import annotations
 
 import streamlit as st
 
+import json
 from html import escape
+from pathlib import Path
 
 from src.cn import agent_service
 from src.cn import workbench_service as service
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @st.cache_data(ttl=300, max_entries=32, show_spinner=False)
@@ -148,3 +152,47 @@ def _trace_view(snapshot_id: str) -> dict:
             "status": escape(str(event["status"])),
         })
     return view
+
+
+def _report_sidecar(path: Path, snapshot_id: str) -> Path | None:
+    """Return a metadata sidecar only when it names the selected snapshot."""
+    sidecars = [path.with_suffix(".metadata.json")]
+    if path.name == f"{snapshot_id.split('_')[0]}_research_report.md":
+        sidecars.append(ROOT / "output" / f"{path.name.split('_')[0]}_cn_report.metadata.json")
+    for sidecar in sidecars:
+        if not sidecar.exists():
+            continue
+        try:
+            payload = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if payload.get("snapshot_id") == snapshot_id:
+            return sidecar
+    return None
+
+
+def _report_matches_snapshot(path: Path, snapshot_id: str) -> bool:
+    return _report_sidecar(path, snapshot_id) is not None
+
+
+def _report_candidates(snapshot: dict) -> list[Path]:
+    """Find reports for the selected snapshot, including the current CLI naming."""
+    output_dir = ROOT / "output"
+    symbol = str(snapshot["symbol"])
+    snapshot_id = str(snapshot.get("snapshot_id", ""))
+    exact = output_dir / f"{symbol}_research_report.md"
+    candidates = []
+    # The snapshot report CLI writes ``<symbol>_<date>_<provider>_report.md``.
+    # Keep discovery local and deterministic; do not infer a report from a
+    # different symbol or expose arbitrary Markdown from the output directory.
+    for path in output_dir.glob(f"{symbol}_*_report.md"):
+        if path.is_file() and _report_matches_snapshot(path, snapshot_id):
+            candidates.append(path)
+    date_token = snapshot_id.split("_")[1] if "_" in snapshot_id else ""
+    candidates.sort(key=lambda path: (
+        0 if date_token and date_token in path.name else 1,
+        0 if path == exact else 1,
+        -path.stat().st_mtime,
+        path.name,
+    ))
+    return candidates

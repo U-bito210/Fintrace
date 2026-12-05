@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 
 def evidence_id(symbol: str, metric: str, period: str) -> str:
     return f"fact_{symbol.replace('.', '_')}_{metric}_{period}"
@@ -238,3 +240,57 @@ def describe_refresh_outcome(outcome: dict) -> tuple[str, str]:
     if outcome.get("retryable"):
         lines.append("该失败属于上游限频/网络类，可直接重试。")
     return ("warning" if status == "no_data" else "error"), "\n\n".join(lines)
+
+
+def _financial_value(values: object, field: str, divisor: float = 1e8) -> float | None:
+    """Return a display-ready financial value without inventing missing data."""
+    if not isinstance(values, dict):
+        return None
+    value = values.get(field)
+    if value is None or pd.isna(value):
+        return None
+    return float(value) / divisor
+
+
+def _display_date(value: object) -> str:
+    """Keep provenance timestamps in the service while showing a readable date in tables."""
+    if value is None or pd.isna(value):
+        return "—"
+    raw = str(value)
+    return raw[:10] if len(raw) >= 10 else raw
+
+
+def _display_datetime(value: object) -> str:
+    """Show a compact local timestamp while retaining the full source value."""
+    if value is None or pd.isna(value):
+        return "—"
+    raw = str(value).replace("T", " ")
+    return raw[:16] if len(raw) >= 16 else raw
+
+
+def _annual_income(statements: pd.DataFrame) -> pd.DataFrame:
+    annual = statements[
+        (statements.statement_type == "income")
+        & statements.fiscal_period.astype(str).str.endswith("FY")
+    ].copy()
+    annual["revenue_billion"] = annual["values"].apply(lambda values: _financial_value(values, "revenue"))
+    annual["net_profit_billion"] = annual["values"].apply(lambda values: _financial_value(values, "net_profit"))
+    return annual.sort_values("fiscal_period")
+
+
+def _peer_unavailable_message(peer: dict) -> str:
+    """Surface the service-layer reason instead of one generic sentence.
+
+    Collecting a brand-new stock via the workbench does not classify it in the
+    Shenwan map, so it can never have peers.  Saying only "no compatible local
+    peer snapshot" would hide that fixable configuration gap.
+    """
+    return _PEER_UNAVAILABLE_LABELS.get(
+        peer.get("reason"), "当前没有满足期间、行业和证据要求的本地同行快照"
+    )
+
+
+_PEER_UNAVAILABLE_LABELS = {
+    "industry_not_classified": "该股票尚未配置申万一级行业，因此无法确定同行",
+    "target_snapshot_missing_peer_inputs": "快照缺少可用的收盘价、总股本或财报期间",
+}

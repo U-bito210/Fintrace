@@ -13,6 +13,8 @@ from html import escape
 
 import streamlit as st
 
+from workbench.data import cached_research_market
+
 
 RESEARCH_NEXT_STEPS = {
     "研究总览": (("查看市场与行情", "市场与行情"), ("查看财务表现", "财务表现")),
@@ -196,3 +198,28 @@ def _ledger_table_html(rows: list[dict]) -> str:
         + "".join(body_parts)
         + "</tbody></table>"
     )
+
+
+def open_evidence(evidence_id_value: str) -> None:
+    """Route a KPI evidence action to the read-only evidence detail."""
+    st.session_state["selected_evidence_id"] = evidence_id_value
+    st.session_state["workbench_page"] = "证据与校验"
+
+
+def security_status(snapshot_id: str) -> None:
+    """Display stored trading/security flags without inferring a trade conclusion."""
+    flags = cached_research_market(snapshot_id).get("security_flags", {})
+    labels = []
+    if flags.get("beijing_exchange"):
+        labels.append("北交所证券")
+    if flags.get("special_treatment_name_flag"):
+        labels.append("证券名称含 ST 标识")
+    trading_status = flags.get("latest_trading_status")
+    if trading_status and str(trading_status).upper() not in {"NORMAL", "TRADING"}:
+        labels.append(f"最新交易状态：{trading_status}")
+    if labels:
+        st.warning(
+            " · ".join(labels) + "。状态仅转述固定快照中的证券标识/交易字段，"
+            "不推断复牌、价格或交易结论。",
+            icon=":material/warning:",
+        )
