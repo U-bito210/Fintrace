@@ -381,7 +381,7 @@ FinTrace-CN/
 ### 开发文档体系（`docs/development/`）
 | 文件 | 说明 |
 |---|---|
-| **`MASTER_PLAN.md`** | **进度唯一真相源**：主链、竞赛定位、必须保留的资产、执行纪律。执行任何卡片前先读它的 §8–§11。 |
+| **`MASTER_PLAN.md`** | **历史（2026 竞赛期）**：初赛主链、排期与执行纪律。前进方向改看 [`ROADMAP.md`](ROADMAP.md)；主线约束仍以 `AGENTS.md` 为准。 |
 | `ARCHITECTURE_V2.md` | 520 行的架构级说明。 |
 | `CHANGELOG.md` | **只记"文档体系版本"的变更**（v2.0 → v3.2），不是代码 changelog。 |
 | `DEMO_FLOW.md` | **5 分钟比赛 Demo 的 12 步主故事 + 失败注入 F1–F8 + 现场保障 + 答辩 FAQ**。页面清单以本文为准（v3.2）。 |

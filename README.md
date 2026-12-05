@@ -1,62 +1,55 @@
-# FinTrace-CN：A 股可验证金融研究 Agent
+# FinTrace-CN
 
-FinTrace-CN 是一个离线优先的 A 股研究系统。Agent 负责理解任务与选择工具，Python 负责财务计算，Evidence Ledger 记录事实与计算依赖，Validator 在证据不足、时点错误或估值方法不适用时阻断结论。
+**一个离线优先、可验证的 A 股研究系统。** 数字来自带时点的数据快照，计算由 Python 完成，
+每个结论都能回到证据、公式和原文；证据不足或有冲突时，系统**主动拒绝下结论**。
 
-> 本项目用于工程实践与研究辅助，不构成投资建议，不连接券商账户，也不承诺任何收益。
+[![Quality gate](https://github.com/U-bito210/Fintrace/actions/workflows/ablation.yml/badge.svg)](https://github.com/U-bito210/Fintrace/actions/workflows/ablation.yml)
 
-## 为什么做这个项目
+> 工程实践与研究辅助项目，不构成投资建议，不连接券商账户，不承诺任何收益。
 
-普通金融问答容易把模型记忆、实时数据、计算结果和叙事混在一起。FinTrace-CN 将它们拆成四个明确边界：
+## 它是什么
 
-1. Provider 提供带来源、时间与口径的事实；
-2. 确定性引擎计算 TTM、PE/PB/PS 和同行估值；
-3. Evidence Ledger 保存事实、公式和依赖关系；
-4. Validator 决定最终结论是否允许输出。
+普通金融问答最容易犯的错，是把「模型记忆 / 实时数据 / 计算结果 / 叙事」混成一团，于是错在哪里
+无人可查。FinTrace-CN 把它们拆成四层，**LLM 不拥有其中任何一项权力**：
 
-LLM 不拥有数据源选择权、财务计算权、证据创建权或 Validator 放行权。
+| 层 | 职责 | 位置 |
+|---|---|---|
+| ① Provider | 提供带来源、时点（`available_at`）、口径的事实 | `src/cn/providers/` |
+| ② 确定性引擎 | TTM、单季、同比、PE/PB/PS、同行估值 | `src/cn/periods.py`、`valuation.py`、`normalization/`、`analysis/` |
+| ③ Evidence Ledger | 事实、公式与输入→输出依赖，一切结论从这里的 ID 出发 | `src/cn/evidence.py` |
+| ④ Validator | 决定结论**能否输出**（fail-closed） | `src/validation/` |
 
-## 已实现能力
+LLM 只做两件事：在已注册的工具里选工具、写受约束的文字。
 
-- 沪、深、北 A 股代码与中文名称标准化；
-- 版本化快照与可选 Tushare/AkShare 在线 Provider；
-- research_as_of / available_at Point-in-Time 控制；
-- FY、Q1、H1、9M、TTM 确定性期间转换；
-- RAW 价格、币种、单位、期间和公式校验；
-- PE、PB、PS 同行估值、IQR 异常值处理及金融机构适用性边界；
-- Evidence DAG、工具轨迹、成本和校验状态；
-- FastAPI 契约与 Streamlit 研究工作台；
-- A 股每日复盘，synthetic demo 永不冒充实时行情；
-- 离线测试、负面案例、四组 Agent 消融及 CI 回归门禁。
-
-## 架构
-
-~~~mermaid
+```mermaid
 flowchart LR
-    U[研究问题] --> S[A 股代码标准化]
-    S --> P[版本化快照 / 在线 Provider]
+    Q[研究问题] --> S[A 股代码标准化]
+    S --> P[版本化快照 / Provider]
     P --> T[结构化研究工具]
     T --> R[ResearchState 与 Evidence Ledger]
     R --> C[确定性计算]
     C --> V{Validator}
-    V -->|通过或非阻断警告| O[工作台 / API / Markdown]
-    V -->|关键错误| B[拒绝结论与修复提示]
-~~~
+    V -->|通过或非阻断警告| O[工作台 / API / Markdown / Excel]
+    V -->|关键错误| B[拒绝结论 + 修复提示]
+```
 
-核心代码：
+## 当前状态（2026-12-05）
 
-- src/cn/providers/：Provider 合约、缓存、路由、重试与熔断；
-- src/cn/periods.py：累计财报转单季度与 TTM；
-- src/cn/evidence.py：事实、计算与依赖证据；
-- src/cn/valuation.py、peer_workflow.py：同行估值；
-- src/validation/：财务、报告与研究结论闸门；
-- src/cn/offline_agent.py：有界工具调用 Agent；
-- src/cn/workbench_service.py：工作台与 API 共用业务服务。
+| 项 | 状态 |
+|---|---|
+| 离线测试 | **1879 passed / 0 failed**（`pytest -m "not integration"`，全离线、不依赖密钥） |
+| CI | 三个作业全绿：Python 3.11、3.12、容器构建 |
+| 真实模型评测 | 有四变体真实消融（`docs/development/REAL_ABLATION_20261205.md`），不是 dry-run |
+| 数据快照 | 128 只 @2026-09-23 + 5 只食品饮料 @2026-12-04（`data/` 不入库，按需采集） |
+| 已实现 | 文档智能、财务规范化、研报纠错、相对估值、证据图谱、结论护照、脆弱性、时间重验证、对抗测试、每日复盘 |
+| 未实现 | DCF、多 Agent、MCP、产业链（`docs/development/cards/` 里只有设计） |
+| 已知短板 | `workbench.py` 仍是单体；26 条用例需要本地快照（缺失时显式跳过） |
 
-## 5 分钟本地运行
+## 5 分钟跑起来
 
 ~~~powershell
-git clone https://github.com/BING0116-gif/FinTrace-CN.git
-cd FinTrace-CN
+git clone https://github.com/U-bito210/Fintrace.git
+cd Fintrace
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -64,99 +57,81 @@ python scripts\bootstrap_demo.py
 python -m streamlit run workbench.py
 ~~~
 
-macOS/Linux：
+打开 <http://localhost:8501>，按这个顺序看：
 
-~~~bash
-git clone https://github.com/BING0116-gif/FinTrace-CN.git
-cd FinTrace-CN
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python scripts/bootstrap_demo.py
-python -m streamlit run workbench.py
-~~~
+1. **成功案例**：快照 → 证据 DAG → 同行估值 → 允许输出；
+2. **阻断案例**：删掉总股本证据 → Validator 阻断估值与报告；
+3. **每日复盘**：注意页面明确标注的 `synthetic_demo`，它不是实时行情。
 
-如果 pip 配置的镜像提示 `No matching distribution found`，镜像同步不完整时可临时指定官方 PyPI：
+`bootstrap_demo.py` 只生成确定性的 illustrative 数据，不访问网络，也不使用真实公司财务数字。
 
-```powershell
-python -m pip install -r requirements.txt -i https://pypi.org/simple
-```
+macOS / Linux 把激活换成 `source .venv/bin/activate`、路径分隔符换成 `/` 即可。
 
-bootstrap_demo.py 只生成确定性的 illustrative 数据，不访问网络，不使用真实公司财务数字。工作台也会在首次启动时自动补齐这套演示数据。
+## 它现在能做什么
 
-打开 http://localhost:8501，建议依次演示：
+- 沪 / 深 / 北 A 股代码与中文名标准化；
+- 版本化快照与可选 Tushare / AKShare 在线 Provider，Point-in-Time 控制（`available_at <= research_as_of`）；
+- FY / Q1 / H1 / 9M 累计报表 → 单季与 TTM 的确定性推导；
+- PE / PB / PS 同行估值、IQR 离群处理、金融机构适用性边界；
+- 年报 PDF 解析、表格定位、研报 Claim 抽取与 13 类纠错（规则判定，模型零参与）；
+- 主张-证据图谱、结论护照五态校验、脆弱性与时间重验证；
+- FastAPI 契约、Streamlit 工作台（23 页）、A 股每日复盘；
+- 证据包导出与审计回放，以及可重放的 Run Manifest。
 
-1. 成功案例：快照 → Evidence DAG → 同行估值 → 允许输出；
-2. 阻断案例：删除总股本证据 → Validator 阻断估值与报告；
-3. 每日复盘：查看明确标注的 synthetic_demo 与数据覆盖状态。
-
-## API
-
-~~~powershell
-python -m uvicorn api:app --reload
-~~~
-
-- Swagger UI：http://localhost:8000/docs
-- 健康检查：GET /health
-- 研究快照：GET /api/research
-- 估值与证据：GET /api/research/{snapshot_id}/valuation、evidence、validation
-- 每日复盘：GET /api/daily-review
-
-API 返回统一的 status: ok|error 信封，并保留快照、研究截止时间、Provider、Evidence ID、数据覆盖和 Validator 状态。
-
-## Docker
-
-~~~powershell
-docker compose up --build
-~~~
-
-- Streamlit：http://localhost:8501
-- FastAPI：http://localhost:8000/docs
-
-镜像以非 root 用户运行，启动时自动生成 illustrative Demo；真实数据与输出保存在具名卷中。
-
-## 测试与评测
+## 怎么验证它
 
 ~~~powershell
 python -m pip install -r requirements-dev.txt
-python -m pytest -q -m "not integration" -p no:cacheprovider
-python scripts/run_agent_ablation.py --dry-run --output output/agent_ablation
-python scripts/check_ablation_thresholds.py output/agent_ablation/ablation_results.json
-python scripts/smoke_workbench.py
+python -m pytest -q -m "not integration" -p no:cacheprovider   # 全量离线
+python scripts\smoke_workbench.py                                # 加载全部工作台页面
+python scripts\run_agent_ablation.py --dry-run --output output\agent_ablation
+python scripts\check_ablation_thresholds.py output\agent_ablation\ablation_results.json
 ~~~
 
-默认测试完全离线。真实 Tushare 或 LLM 测试必须显式使用 -m integration 并提供凭据。
+- `--dry-run` 用 mock provider，只证明评测器与工具契约的确定性，**不代表模型能力**；真实评测的命令与读数见 [EVALUATION.md](EVALUATION.md) 与 [真实消融记录](docs/development/REAL_ABLATION_20261205.md)。
+- 少数用例断言本地真实 Tushare 快照（`data/` 按规则不入库）。快照缺失时它们**显式跳过**并写明缺哪个 `snapshot_id`，不会假装通过，见 [运行说明 §6](docs/RUN_GUIDE.md)。
 
-少数用例断言本地真实 Tushare 快照（`data/` 按规则不入库）。快照缺失时它们**显式跳过**而不是失败，跳过信息里写明缺哪个 `snapshot_id`；要运行它们请先按 [本地运行与自测说明](docs/RUN_GUIDE.md) §7 采集快照。
+## 数据与合规边界
 
---dry-run 使用 mock provider，只验证工具契约、评测器和 Validator 机制，不能被描述为真实模型效果。真实模型结果应记录模型、Prompt、温度、快照、延迟、成本和失败详情。
+- `data/`、`output/`、`.env` 一律不入库；仓库不含 API Key、付费原始数据或受版权保护的公告全文；
+- 演示数据由代码生成，标记为 `illustrative_demo_not_for_investment`；
+- 在线 Provider 失败时返回 `error` / `partial` / 明确标注的 synthetic fallback，**不编数字**；
+- 历史快照永远不会显示为实时行情；
+- 第三方依赖与许可逐项核实，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-## 数据与演示边界
+完整边界见 [LIMITATIONS.md](LIMITATIONS.md) 与 [DATA_SOURCES.md](DATA_SOURCES.md)。
 
-- data/、output/、.env 均被 Git 忽略；
-- 仓库不提交 API Key、付费原始数据或版权公告全文；
-- illustrative 数据由代码生成并标记 illustrative_demo_not_for_investment；
-- 在线 Provider 失败时返回 error、partial 或明确 synthetic fallback，不生成猜测数字；
-- 历史快照永远不会显示为实时行情。
+## 仓库结构
 
-## 项目来源与个人工作
-
-本项目基于开源 Agentic-Analyst/stock-analyst 进行 A 股方向二次开发。当前主线已移除原项目的美股新闻、DCF、加密资产与通用多 Agent 流水线，保留必要许可证和 Git 历史。
-
-主要二次开发内容包括：A 股 Provider 与标准 Schema、Point-in-Time 快照、期间引擎、Evidence Ledger、确定性同行估值、Validator 闸门、Agent 评测、FastAPI/Streamlit 工作台和每日复盘。
+```text
+src/cn/           A 股领域主干（期间、证据、估值、文档、分析、纠错、图谱、护照…）
+src/agents/       工具契约与提示词注册表（21 个工具，提示词零硬编码）
+src/validation/   确定性校验器（15 个）
+src/llms/         厂商中立的模型客户端（模型元数据唯一来源）
+api.py            FastAPI（统一 status/data/meta/error 信封）
+workbench.py      Streamlit 主入口（23 页）
+scripts/          采集、构建、评测、冒烟、彩排
+tests/            离线单元 / 契约 / Golden 用例
+docs/             运行说明、架构、评测、开发文档与任务卡
+```
 
 ## 文档
 
-- [本地运行与自测说明](docs/RUN_GUIDE.md)
+- [本地运行与自测](docs/RUN_GUIDE.md)
 - [架构说明](ARCHITECTURE.md)
-- [数据来源与口径](DATA_SOURCES.md)
-- [估值方法](VALUATION_METHODOLOGY.md)
-- [评测方法](EVALUATION.md)
-- [演示指南](DEMO_GUIDE.md)
+- [评测方法](EVALUATION.md) 与 [真实消融记录](docs/development/REAL_ABLATION_20261205.md)
+- [数据来源与口径](DATA_SOURCES.md)、[估值方法](VALUATION_METHODOLOGY.md)
 - [限制与合规](LIMITATIONS.md)
-- [第三方依赖与许可声明](THIRD_PARTY_NOTICES.md)
-- [简历与面试准备](docs/RESUME_AND_INTERVIEW.md)
+- [路线图](docs/ROADMAP.md)、[贡献指南](CONTRIBUTING.md)
+- [给接手者的文件导览](docs/PROJECT_FILE_GUIDE.md)
+
+## 项目来源与个人工作
+
+本项目基于开源的 Agentic-Analyst/stock-analyst 进行 A 股方向的二次开发：移除了美股新闻、DCF、
+加密资产与通用多 Agent 流水线，重建了 A 股 Provider 与标准 Schema、Point-in-Time 快照、期间引擎、
+Evidence Ledger、确定性同行估值、Validator 闸门、Agent 评测与工作台。上游的版权与许可信息保留在
+[LICENSE](LICENSE) 与 Git 历史中。
 
 ## License
 
-Apache License 2.0。上游版权与许可信息保留在 [LICENSE](LICENSE) 和 Git 历史中。
+Apache-2.0，见 [LICENSE](LICENSE)。
