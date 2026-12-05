@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 
 from docx import Document
 from docx.enum.section import WD_SECTION
@@ -10,15 +11,52 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 
-OUT = Path("docs/FinTrace-CN_研报纠错核查智能体_竞赛提交计划书.docx")
+BASE_OUT = Path("docs/FinTrace-CN_研报纠错核查智能体_竞赛提交计划书")
 
-# Formal academic-paper palette: graphite anchors the tables, with a warm
-# paper-gray alternating tint. It reads as a human-made competition plan,
-# rather than a product or technology deck.
-INK_BLUE = "3F464C"
-MIST_BLUE = "F2F0EC"
-CODE_MIST = "F0EEEA"
-FOOTER_GRAY = "77736D"
+# Four selectable looks. `ink` fills table headers, `mist` tints alternating
+# rows, `code` backs the flow diagram, and the font pair is applied to body
+# text while `display_*` is used for the title and headings. `shaded` off means
+# no fill anywhere: the tables carry their weight on borders alone.
+THEMES = {
+    "plain": {
+        "ink": "FFFFFF", "mist": "FFFFFF", "code": "FFFFFF", "footer": "404040",
+        "head": "000000", "title": "000000", "header_text": "000000", "shaded": False,
+        "cjk": "SimSun", "latin": "Times New Roman",
+        "display_cjk": "SimHei", "display_latin": "Times New Roman",
+    },
+    "graphite": {
+        "ink": "3F464C", "mist": "F2F0EC", "code": "F0EEEA", "footer": "77736D",
+        "head": "000000", "title": "000000", "header_text": "FFFFFF", "shaded": True,
+        "cjk": "Microsoft YaHei", "latin": "Aptos",
+        "display_cjk": "Microsoft YaHei", "display_latin": "Aptos",
+    },
+    "navy": {
+        "ink": "1F3A5F", "mist": "EDF1F7", "code": "E8EEF6", "footer": "6B7A8C",
+        "head": "1F3A5F", "title": "16293F", "header_text": "FFFFFF", "shaded": True,
+        "cjk": "Microsoft YaHei", "latin": "Georgia",
+        "display_cjk": "Microsoft YaHei", "display_latin": "Georgia",
+    },
+    "journal": {
+        "ink": "1A1A1A", "mist": "F6F3EC", "code": "F2EFE7", "footer": "8A8378",
+        "head": "8C2F27", "title": "111111", "header_text": "FFFFFF", "shaded": True,
+        "cjk": "SimSun", "latin": "Times New Roman",
+        "display_cjk": "SimHei", "display_latin": "Times New Roman",
+    },
+    "mono": {
+        "ink": "111111", "mist": "F7F7F7", "code": "F2F2F2", "footer": "9A9A9A",
+        "head": "111111", "title": "111111", "header_text": "FFFFFF", "shaded": True,
+        "cjk": "Microsoft YaHei", "latin": "Segoe UI",
+        "display_cjk": "Microsoft YaHei", "display_latin": "Segoe UI Semibold",
+    },
+}
+
+DEFAULT_THEME = "plain"
+THEME = THEMES[DEFAULT_THEME]
+
+
+def apply_theme(name):
+    global THEME
+    THEME = THEMES[name]
 
 
 def set_cell_shading(cell, fill):
@@ -57,11 +95,13 @@ def prevent_row_split(row):
     tr_pr.append(cant_split)
 
 
-def set_font(run, size=10.5, bold=False, color=None):
-    run.font.name = "Microsoft YaHei"
-    run._element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
-    run._element.rPr.rFonts.set(qn("w:ascii"), "Aptos")
-    run._element.rPr.rFonts.set(qn("w:hAnsi"), "Aptos")
+def set_font(run, size=10.5, bold=False, color=None, display=False):
+    cjk = THEME["display_cjk"] if display else THEME["cjk"]
+    latin = THEME["display_latin"] if display else THEME["latin"]
+    run.font.name = cjk
+    run._element.rPr.rFonts.set(qn("w:eastAsia"), cjk)
+    run._element.rPr.rFonts.set(qn("w:ascii"), latin)
+    run._element.rPr.rFonts.set(qn("w:hAnsi"), latin)
     run.font.size = Pt(size)
     run.font.bold = bold
     if color:
@@ -112,12 +152,13 @@ def add_table(doc, headers, rows, widths=None):
     prevent_row_split(header)
     for i, value in enumerate(headers):
         cell = header.cells[i]
-        set_cell_shading(cell, INK_BLUE)
+        if THEME["shaded"]:
+            set_cell_shading(cell, THEME["ink"])
         set_cell_margins(cell)
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
         p = cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        set_font(p.add_run(value), 9.5, True, "FFFFFF")
+        set_font(p.add_run(value), 9.5, True, THEME["header_text"])
         if widths:
             cell.width = Cm(widths[i])
     for r_idx, row_values in enumerate(rows):
@@ -126,8 +167,8 @@ def add_table(doc, headers, rows, widths=None):
         cells = row.cells
         for i, value in enumerate(row_values):
             cell = cells[i]
-            if r_idx % 2:
-                set_cell_shading(cell, MIST_BLUE)
+            if THEME["shaded"] and r_idx % 2:
+                set_cell_shading(cell, THEME["mist"])
             set_cell_margins(cell)
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             p = cell.paragraphs[0]
@@ -145,7 +186,7 @@ def add_heading(doc, text, level=1):
     p.paragraph_format.space_before = Pt(12 if level == 1 else 8)
     p.paragraph_format.space_after = Pt(5)
     run = p.add_run(text)
-    set_font(run, 15 if level == 1 else 12, True, "000000")
+    set_font(run, 15 if level == 1 else 12, True, THEME["head"], display=True)
     return p
 
 
@@ -153,7 +194,8 @@ def add_code(doc, lines):
     table = doc.add_table(rows=1, cols=1)
     table.autofit = False
     cell = table.cell(0, 0)
-    set_cell_shading(cell, CODE_MIST)
+    if THEME["shaded"]:
+        set_cell_shading(cell, THEME["code"])
     set_cell_margins(cell, 160, 180, 160, 180)
     p = cell.paragraphs[0]
     p.paragraph_format.space_after = Pt(0)
@@ -162,7 +204,7 @@ def add_code(doc, lines):
             p.add_run("\n")
         run = p.add_run(line)
         run.font.name = "Consolas"
-        run._element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
+        run._element.rPr.rFonts.set(qn("w:eastAsia"), THEME["cjk"])
         run.font.size = Pt(9)
     doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
@@ -171,10 +213,10 @@ def add_footer(section):
     p = section.footer.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = p.add_run("FinTrace-CN 竞赛实施计划")
-    set_font(run, 8, False, FOOTER_GRAY)
+    set_font(run, 8, False, THEME["footer"])
 
 
-def build():
+def build(theme=DEFAULT_THEME):
     doc = Document()
     section = doc.sections[0]
     section.top_margin = Cm(2.2)
@@ -184,8 +226,8 @@ def build():
     add_footer(section)
 
     styles = doc.styles
-    styles["Normal"].font.name = "Microsoft YaHei"
-    styles["Normal"]._element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
+    styles["Normal"].font.name = THEME["cjk"]
+    styles["Normal"]._element.rPr.rFonts.set(qn("w:eastAsia"), THEME["cjk"])
     for name in ("Title", "Heading 1", "Heading 2"):
         styles[name].font.color.rgb = RGBColor(0, 0, 0)
     title_style_ppr = styles["Title"]._element.find(qn("w:pPr"))
@@ -198,19 +240,16 @@ def build():
     title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     title.paragraph_format.space_after = Pt(10)
     clear_paragraph_border(title)
-    set_font(title.add_run("FinTrace CN 可追溯金融研究报告智能核查系统"), 18, True, "000000")
+    set_font(title.add_run("FinTrace CN 可追溯金融研究报告智能核查系统"), 18, True, THEME["title"], display=True)
     subtitle = doc.add_paragraph()
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
     subtitle.paragraph_format.space_after = Pt(18)
-    set_font(subtitle.add_run("北京市大学生金融人工智能竞赛  初赛项目计划书"), 11, False, "555555")
+    set_font(subtitle.add_run("北京市大学生金融人工智能竞赛  初赛项目计划书"), 11, False, THEME["footer"], display=True)
 
     add_table(doc, ["项目字段", "内容"], [
         ["项目名称", "FinTrace CN 可追溯金融研究报告智能核查系统"],
-        ["队伍名称", "〈待填〉"],
-        ["学校 / 学院", "〈待填〉"],
-        ["团队成员", "〈待填，3 至 5 人〉"],
-        ["指导老师", "〈待填，晋级决赛后配备〉"],
-        ["文档版本", "v2.2 · 2026-10-15"],
+        ["参赛主题", "金融投研智能体构建 · 主赛题 5 研究报告纠错核查"],
+        ["文档版本", "v2.4 · 2026-10-18"],
     ], [4.0, 13.0])
 
     add_heading(doc, "一 项目摘要")
@@ -286,7 +325,7 @@ def build():
     for item in ["不自行创造财务数字、来源、页码或证据。", "不自行计算同比、环比、PE、PB、PS 或单位换算。", "不自行决定事实是否成立，或绕过 Validator 输出结论。", "不将预测、分析师观点和可验证历史事实混为一谈。"]:
         add_bullet(doc, item)
     add_heading(doc, "执行控制", 2)
-    add_text(doc, "采用单 Agent、受控工具调用和有限步数执行。建议每个任务最多 8 至 12 次工具调用，默认在本地材料和版本化快照中运行，不依赖互联网。模型负责任务理解与编排，确定性代码负责事实、计算、证据和最终放行。")
+    add_text(doc, "采用单 Agent、受控工具调用和有限步数执行。每个任务默认最多 6 次工具调用（max_steps 默认值），并绑定单一版本化数据快照；默认在本地材料中运行，不依赖互联网。模型负责任务理解与编排，确定性代码负责事实、计算、证据和最终放行。")
 
     add_heading(doc, "五 系统架构与核心能力")
     add_table(doc, ["能力层", "主要功能", "输出或控制点"], [
@@ -359,18 +398,39 @@ def build():
     ], [3.0, 6.6, 7.4])
     add_heading(doc, "2 金标构建与边界控制", 2)
     add_text(doc, "每个案例由团队成员先对照原始财务材料建立人工金标，再由另一名成员复核错误类别、正确值、期间、单位和证据位置。对于预测、主观判断、产业观点等不可由原始材料直接验证的表述，金标不强行标记为“错误”，而是标记为“观点”“预测”或“需补充依据”。这保证评测只评价系统承诺解决的问题。")
+    add_heading(doc, "3 已完成的确定性基准结果", 2)
+    add_text(doc, "确定性核查器已在人工声明预期的合成植入集上完成回归，预期值逐项写死于 src/cn/checker/draft_corpus.py，不由被测输出反推。该口径只说明合成测试表现，不构成真实研报准确率。")
+    add_table(doc, ["指标", "值"], [
+        ["草稿数 / 主张数", "7 / 22"],
+        ["TP / FP / FN / TN", "14 / 0 / 0 / 8"],
+        ["Precision / Recall / F1", "1.0000 / 1.0000 / 1.0000"],
+        ["False Positive Rate", "0.0000"],
+    ], [5.3, 11.7])
+    add_text(doc, "两份“干净草稿”（单栏与双栏版式）零告警，说明系统不为展示效果而制造错误；五份植入草稿的 14 项预期错误全部命中且无额外误报。")
+    add_text(doc, "支撑上述结果的离线回归测试套件当前为 1770 项通过、0 失败（3 项 integration 需显式凭据，默认 deselect），不依赖网络、密钥、本地缓存或墙钟时间。")
 
     add_heading(doc, "九 已完成的受控运行案例")
     add_text(doc, "已完成一条受控端到端核查：以本地 2024 年年报作为参考材料，以自建含错研究草稿为待核查对象；DeepSeek 模型仅承担逐句 Claim 提取，数值比对、单位与期间换算、引用核验、错误判定和证据定位均由本地确定性模块完成。")
     add_table(doc, ["运行维度", "结果"], [
-        ["模型调用", "DeepSeek V4.1 Flash，提取阶段按 6 句一批运行"],
+        ["模型调用", "DeepSeek deepseek-v4-flash，提取阶段按 6 句一批运行"],
         ["提取覆盖", "10 条 Claim，未提取 0；7 句为标题或非数值叙述"],
-        ["核查输出", "8 项错误、9 项风险提示；保留原句、错误类型、建议与证据索引"],
+        ["核查输出", "16 条结果 = 7 项确认错误 + 9 项风险提示；保留原句、错误类型、建议与证据索引"],
         ["代表性问题", "收入数值、利润单位、同比、口径、估值、引用、研发费用期间"],
-        ["可复现性", "JSON 记录模型与覆盖状态"],
+        ["可复现性", "JSON 记录模型、Prompt 版本哈希与覆盖状态"],
     ], [4.3, 12.7])
     add_text(doc, "该案例用于证明系统的端到端可运行性与结果可追溯性，不将单个受控案例表述为通用模型准确率。")
-    add_heading(doc, "1 案例的可复现条件", 2)
+    add_heading(doc, "1 同一材料上的确定性核查链结果", 2)
+    add_text(doc, "同一条材料链改由规则驱动的主张抽取与确定性核查器处理，结果可被脚本逐条复跑核对（python scripts/rehearse_demo.py --step 6+7）。")
+    add_table(doc, ["维度", "结果"], [
+        ["参考披露", "某 A 股上市公司 2024 年年度报告全文，229 页真实 PDF"],
+        ["待核查材料", "自建含错研究草稿，登记植入错误 8 处"],
+        ["逐条对齐", "8 / 8 全部检出（按错误类型加数值片段匹配，无漏检）"],
+        ["检出总条数", "16 条 = 8 项确认错误 + 8 项风险提示"],
+        ["误报", "0 条；清单之外的 8 条经逐条判定为真实缺陷，非噪音"],
+        ["首次构建耗时", "约 100 秒，现场演示需先预热"],
+    ], [4.3, 12.7])
+    add_text(doc, "诚实性限定：该草稿由本团队自建，植入项与未引用句子的真值由构造过程已知，因此“误报 0”是这份受控材料上的结论，不等于任意真实研报语料上的误报率。公开研报语料受版权与授权限制尚未采集，相关指标在评测记录中如实标注为 N/A。", bold_lead="诚实性限定：")
+    add_heading(doc, "2 案例的可复现条件", 2)
     add_table(doc, ["要素", "处理方式"], [
         ["输入材料", "以文件哈希、材料类型、研究截止日登记；现场使用可授权的样例材料"],
         ["模型角色", "模型名称、调用范围和批处理参数写入运行记录；模型不直接产出最终错误结论"],
@@ -456,10 +516,13 @@ def build():
         ["依赖与第三方清单", "依赖版本、模型名称与调用范围、开源项目来源及许可证", "核查环境一致性与合规性"],
     ], [3.5, 8.7, 4.8])
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(OUT)
-    print(OUT.resolve())
+    out = BASE_OUT.with_suffix(".docx")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(out)
+    print(out.resolve())
 
 
 if __name__ == "__main__":
-    build()
+    chosen = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_THEME
+    apply_theme(chosen)
+    build(chosen)
