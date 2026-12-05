@@ -28,6 +28,8 @@
       ① API 增加兜底异常处理，任何未预期异常也返回统一信封（500 + `INTERNAL_ERROR`，不回显内部细节），
       500 路径不再出现空 body；② 该用例先断言状态码与 body 再解析 JSON，失败时能直接看到实际响应。
       待观察：下一次 CI 是否还红；若仍红，annotations 会带上断言里的实际响应文本。
+      本机压测（2026-12-05）：单用例连跑 15 次、整个 `test_agent_research_api.py` 连跑 10 次，
+      **25 次全绿**，说明这个偶发不在本地代码路径上，更像 CI runner 的一次性抖动。
       3.14 仍暂不进矩阵（本机 3.14.7 全量通过）。
 - [ ] **Real 层基准**（CARD-11 的 Real/Holdout 目前恒 `TARGET / TO BE MEASURED`）
   验收：`scripts/fetch_benchmark_real.py` 采集到可授权的真实材料并产出读数；不能采集就明确写"未采集"。
