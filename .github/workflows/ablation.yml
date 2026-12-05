@@ -54,7 +54,17 @@ jobs:
         run: python scripts/bootstrap_demo.py
 
       - name: Run offline regression suite
-        run: python -m pytest -q -m "not integration" -p no:cacheprovider
+        # --durations 让"偶发变慢"在日志里显形；--junitxml 供失败时下载定位。
+        run: python -m pytest -q -m "not integration" -p no:cacheprovider --durations=20 --junitxml=output/junit.xml
+
+      - name: Upload pytest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-report-${{ matrix.python-version }}
+          path: output/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Smoke-test every workbench page
         run: python scripts/smoke_workbench.py

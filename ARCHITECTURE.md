@@ -28,6 +28,25 @@ FinTrace-CN 是离线优先的 A 股研究工作流。系统将模型驱动的�
 
 LLM 可以从已提供工具中选择操作并撰写受约束文字；它不负责财务计算、证据创建、数据源选择或 Validator 决策。快照和在线 Provider 的返回均被视为数据，不能作为可执行指令。
 
+## 表现层（工作台）分层
+
+`workbench.py` 曾是 5189 行的单体；现在它是**只负责编排的入口**（748 行：导航、`main()`、
+import）。页面与共用能力按下表分层，**页面模块不得 import 入口脚本**（入口是脚本，import
+会执行 `set_page_config`），这条约束由 `tests/test_workbench_split_guard.py` 用 AST 强制。
+
+| 模块 | 职责 | 大约行数 |
+|---|---|---|
+| `workbench.py` | 导航（`NAVIGATION` / `NAV_GROUPS`）、`main()`、import | 748 |
+| `workbench/styles.py` | 调色板、Plotly 模板、全局 CSS | 1478 |
+| `workbench/data.py` | 只读服务调用、`st.cache_data`、轨迹视图、报告文件发现 | ~200 |
+| `workbench/ui.py` | 页头、研究路径条、跨模块入口、账本/步骤片段、安全徽章 | ~200 |
+| `workbench/present.py` | 纯格式化与文案（金额、标签、sparkline、质量文案） | ~380 |
+| `workbench/pages/` | 页面：总览、行情、财务、估值、证据、文档、Agent、任务、评测、报告、复盘等 | 14 个文件 |
+| `workbench/demo/` | CARD-15 的 13 个演示页与其挂载入口 | — |
+
+`NAVIGATION` 与 `NAV_GROUPS` 留在入口，是因为它们是测试与深链的兼容契约；页面清单改动必须
+同步测试里的冻结列表与冒烟脚本。
+
 ## 离线执行
 
 `SnapshotProvider` 读取固定 JSON 快照。离线报告、离线测试及 `--dry-run` 消融实验不依赖网络、Tushare 或 LLM API Key。fresh clone 会生成明确标记的 illustrative 快照；真实模型评测仅访问配置的模型 API，金融数据工具仍只使用本地快照。

@@ -119,7 +119,9 @@ src/agents/       工具契约与提示词注册表（21 个工具，提示词�
 src/validation/   确定性校验器（15 个）
 src/llms/         厂商中立的模型客户端（模型元数据唯一来源）
 api.py            FastAPI（统一 status/data/meta/error 信封）
-workbench.py      Streamlit 主入口（27 页）
+workbench.py      Streamlit 入口（748 行：导航 + main + import）
+workbench/        工作台分层：styles（视觉）/ data（取数）/ ui（外框）/ present（格式化）/
+                  pages（14 个页面模块）/ demo（13 个演示页）
 scripts/          采集、构建、评测、冒烟、彩排
 tests/            离线单元 / 契约 / Golden 用例
 docs/             运行说明、架构、评测、开发文档与任务卡
