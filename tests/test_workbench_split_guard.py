@@ -15,6 +15,7 @@ WORKBENCH = ROOT / "workbench.py"
 STYLES = ROOT / "workbench" / "styles.py"
 DATA = ROOT / "workbench" / "data.py"
 UI = ROOT / "workbench" / "ui.py"
+PAGES = ROOT / "workbench" / "pages" / "daily_review.py"
 
 
 def _tree(path: Path) -> ast.Module:
@@ -117,3 +118,18 @@ def test_ui_layer_owns_the_page_chrome():
 def test_ui_layer_keeps_the_route_tables():
     names = _assigned_names(UI)
     assert {"RESEARCH_NEXT_STEPS", "RESEARCH_ROUTE", "RESEARCH_ROUTE_STEP"} <= names
+
+
+def test_migrated_pages_live_under_workbench_pages():
+    """第一批迁出的页面：入口不再定义它，而是从 workbench.pages 导入。"""
+    assert "daily_review" not in _function_names(WORKBENCH)
+    assert ("workbench.pages.daily_review", "daily_review") in _imported_names(WORKBENCH)
+    assert "daily_review" in _function_names(PAGES)
+    modules = {module for module, _name in _imported_names(PAGES)}
+    assert "workbench" not in modules, "页面模块不得 import 入口脚本"
+
+
+def test_shared_render_helpers_moved_to_the_ui_layer():
+    assert "_ledger_table_html" not in _function_names(WORKBENCH)
+    assert "_trace_steps_html" not in _function_names(WORKBENCH)
+    assert "_ledger_table_html" in _function_names(UI)

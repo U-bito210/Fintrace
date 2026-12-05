@@ -100,6 +100,7 @@ FinTrace-CN/
 ├── workbench/styles.py     视觉层：调色板 / Plotly 模板 / 全局 CSS（从入口抽出）
 ├── workbench/data.py       数据层：只读服务调用 + st.cache_data 缓存（从入口抽出）
 ├── workbench/ui.py         页面外框层：页头 / 研究路径条 / 跨模块入口（从入口抽出）
+├── workbench/pages/        迁出的页面模块（首个子模块：daily_review.py）
 ├── conftest.py            把项目根加入 sys.path，保证 import src.* 可用
 ├── pytest.ini             只注册 integration marker；默认只跑离线
 ├── requirements.txt       运行依赖（Python 3.11）
@@ -333,8 +334,10 @@ FinTrace-CN/
 **拆分进度（2026-12-05）**：入口脚本已抽出三层 —— `workbench/styles.py`（`APPLE_TOKENS` +
 `_plotly_template` + `style()`，1478 行）、`workbench/data.py`（`load_research` + 11 个
 `cached_*`，68 行）、`workbench/ui.py`（页头 / 研究路径条 / 跨模块入口，约 140 行），入口降到
-约 3940 行。`tests/test_workbench_split_guard.py` 用 AST 钉住「哪一层住在哪个文件」（7 条），
-防止抽出去的代码被塞回入口。下一批待抽：各页面函数按导航分组迁入 `workbench/pages/`。
+约 3540 行；`workbench/pages/daily_review.py` 是第一个迁出的页面（371 行），渲染助手
+`_trace_steps_html` / `_ledger_table_html` 移入 `workbench/ui.py`。
+`tests/test_workbench_split_guard.py` 用 AST 钉住「哪一层住在哪个文件」（9 条），
+防止抽出去的代码被塞回入口。下一批待抽：其余页面函数按导航分组迁入 `workbench/pages/`。
 
 **约定**：新增 Demo 页面**不要改 `workbench.py` 的既有页面函数**——它被测试断言为兼容契约；新页面加进 `workbench/demo/`，由挂载入口统一登记；`NAVIGATION` 的 27 项顺序是测试与深链的契约。
 

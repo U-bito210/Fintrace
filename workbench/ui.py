@@ -157,3 +157,42 @@ def page_head(eyebrow: str, title: str, tag: str = "") -> None:
     )
 
 
+def _trace_steps_html(steps: list[dict]) -> str:
+    """Render normalised trace steps as the shared D-style ``tstep`` rail."""
+    return "".join(
+        f'<div class="tstep"><span class="no">{step["no"]}</span>'
+        f'<b>{step["title"]}</b>'
+        f'<span class="d">{step["detail"]}</span>'
+        f'<span class="t">{step["status"]}</span></div>'
+        for step in steps
+    )
+
+
+def _ledger_table_html(rows: list[dict]) -> str:
+    """Render read-only ledger restatements as the D-style dense ``tbl`` table.
+
+    Every cell is escaped; status text keeps its stored value verbatim — the
+    class only tints rows whose label already reads as passed, so an unmapped
+    backend status stays visible instead of being silently re-coloured.
+    """
+    head = "".join(f"<th>{escape(str(h))}</th>" for h in rows[0])
+    body_parts = []
+    for row in rows:
+        cells = []
+        for key, value in row.items():
+            text = escape(str(value))
+            if key == "Evidence ID":
+                cells.append(f'<td class="mono">{text}</td>')
+            elif key == "状态":
+                cls = "st ok" if "通过" in str(value) else "st part"
+                cells.append(f'<td class="{cls}">{text}</td>')
+            else:
+                cells.append(f"<td>{text}</td>")
+        body_parts.append("<tr>" + "".join(cells) + "</tr>")
+    return (
+        '<table class="tbl"><thead><tr>'
+        + head
+        + "</tr></thead><tbody>"
+        + "".join(body_parts)
+        + "</tbody></table>"
+    )
