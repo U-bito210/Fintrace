@@ -91,7 +91,10 @@
       报告形状、行/结果一一对应、阶段归因、等价样本账、总体可复算、逐错误类型行、spec 形状）。
       `fragility_validator` 也到 100%（16 条：割集真伪/最小性/完整性、阈值白名单与来源解析、
       距离可复算与 at_threshold/violated 自洽、单点一致性、节点解析、状态一致性、输入透明性）。
-      **五个校验器（valuation / conflict / acme / finfuzz / fragility）均 100%。**
+      **六个校验器（valuation / conflict / acme / finfuzz / fragility / graph）均 100%。**
+      graph 那轮补了：孤立事实、数字无绑定（登记表复算失败也算无绑定）、证据以计算形式发布、
+      推论无推导/观点无假设、悬空 claim 与 calculation、计算不可复算/无值/值不符、
+      追溯不到页码、依赖环（注入式构造）、thesis 状态过期、pending 警告、corpus 聚合。
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）
 - [ ] 任务队列 SQLite 化（当前本地 JSON + 线程池，适合单机 Demo）
