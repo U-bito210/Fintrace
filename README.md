@@ -39,7 +39,7 @@ flowchart LR
 |---|---|
 | 离线测试 | **1913 passed / 0 failed**（`pytest -m "not integration"`，全离线、不依赖密钥） |
 | CI | 四个作业全绿：Python 3.11 / 3.12 / 3.13、容器构建 |
-| 真实模型评测 | 四变体真实消融，14 用例版见 `docs/development/REAL_ABLATION_20261206.md`（7 用例版留档在 20261205），不是 dry-run |
+| 真实模型评测 | 四变体真实消融，16 用例版见 `docs/development/REAL_ABLATION_20261206.md`（7 用例版留档在 20261205），不是 dry-run |
 | 数据快照 | 128 只 @2026-09-23（历史夹具）+ 128 只 @2026-12-04（当前数据），`data/` 不入库、按需采集 |
 | 已实现 | 文档智能、财务规范化、研报纠错、相对估值（含三情景与敏感性）、证据图谱、结论护照、脆弱性、时间重验证、对抗测试、每日复盘 |
 | 未实现 | DCF、多 Agent、MCP、产业链（`docs/development/cards/` 里只有设计） |

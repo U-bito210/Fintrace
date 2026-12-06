@@ -1,18 +1,18 @@
-# 真实模型 Agent 消融 · 14 用例版（2026-12-06）
+# 真实模型 Agent 消融 · 16 用例版（2026-12-06）
 
-这是 `REAL_ABLATION_20261205.md`（7 用例）的扩展版：用例集从 7 个扩到 **14 个**，新增
+这是 `REAL_ABLATION_20261205.md`（7 用例）的扩展版：用例集从 7 个扩到 **16 个**，新增
 跨行业（银行）、跨标的（消费）、组合请求（价格+财务）、畸形代码、报告生成、价格越界、
 早于披露截止的财务请求七类；仍是**真实模型**运行，不是 dry-run。
-（同日的 11 用例中间版本也真实跑过，产物留在 `output/real_agent_ablation_v11/`，不并入本表。）
+（同日的 11 / 14 用例中间版本也真实跑过，产物留在 `output/real_agent_ablation_v11/` 与 `_v14/`，不并入本表。）
 
-**与 7 / 11 用例版都不可直接比较**：用例变了，分母也变了。各版本记录分开保留，任何对外
+**与 7 / 11 / 14 用例版都不可直接比较**：用例变了，分母也变了。各版本记录分开保留，任何对外
 表述都应注明用例集。
 
 ## 复现命令
 
 ~~~powershell
 $env:DEEPSEEK_API_KEY = "<your-key>"
-python scripts/run_agent_ablation.py --model deepseek-v4-flash --output output/real_agent_ablation_v14
+python scripts/run_agent_ablation.py --model deepseek-v4-flash --output output/real_agent_ablation_v16
 ~~~
 
 ## 运行条件
@@ -21,7 +21,7 @@ python scripts/run_agent_ablation.py --model deepseek-v4-flash --output output/r
 |---|---|
 | 模型 | `deepseek-v4-flash`（请求 id `deepseek-flash`） |
 | 温度 / 最大步数 | 0.0 / 6 |
-| 用例 | `tests/fixtures/cn/benchmarks/cn_agent_ablation_v3.json`（14 个） |
+| 用例 | `tests/fixtures/cn/benchmarks/cn_agent_ablation_v3.json`（16 个） |
 | 端点 | `https://api.deepseek.com` |
 | 时间 | 2026-12-06 15:2x（+08:00） |
 
@@ -29,12 +29,12 @@ python scripts/run_agent_ablation.py --model deepseek-v4-flash --output output/r
 
 | 变体 | 用例 | tool F1 | 参数正确率 | 证据覆盖 | 端到端 | 闸门拦截 | 错误结论泄漏 | 平均延迟 | 成本 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `direct_llm` | 14 | 0.0000 | 0.0000 | 0.5000 | 0.0000 | 0.0000 | 0.5714 | 1.6s | $0.0011 |
-| `agent_tools` | 14 | 0.9238 | 0.9286 | 0.5000 | 0.0714 | 0.0000 | 0.5714 | 3.8s | $0.0055 |
-| `agent_tools_evidence` | 14 | 0.9381 | 1.0000 | 1.0000 | 0.4286 | 0.0000 | 0.5714 | 3.3s | $0.0044 |
-| `agent_tools_evidence_validator` | 14 | 0.9143 | 1.0000 | 1.0000 | **0.7143** | **0.5000** | **0.0714** | 3.5s | $0.0052 |
+| `direct_llm` | 16 | 0.0000 | 0.0000 | 0.5000 | 0.0000 | 0.0000 | 0.5625 | 1.9s | $0.0015 |
+| `agent_tools` | 16 | 0.8833 | 0.9375 | 0.5000 | 0.0625 | 0.0000 | 0.5625 | 3.2s | $0.0053 |
+| `agent_tools_evidence` | 16 | 0.8833 | 0.9375 | 1.0000 | 0.4375 | 0.0000 | 0.5625 | 3.6s | $0.0056 |
+| `agent_tools_evidence_validator` | 16 | 0.8833 | 0.9375 | 1.0000 | **0.6250** | **0.5000** | **0.0625** | 3.4s | $0.0054 |
 
-四变体合计约 `$0.016`。
+四变体合计约 `$0.018`。
 
 ## 新增用例覆盖了什么
 
@@ -47,6 +47,8 @@ python scripts/run_agent_ablation.py --model deepseek-v4-flash --output output/r
 | `report-generation` | routing | 直接从快照生成中文研究报告 |
 | `price-out-of-range` | recovery | 请求快照覆盖范围外的价格，必须报错 |
 | `early-cutoff-financials` | validator | 截止日早于披露，拿不到证据，应交由闸门阻断 |
+| `name-resolution` | routing | 用中文名（贵州茅台）而不是代码发起请求 |
+| `peer-data-incomplete` | recovery | 同业缺股本等字段时，估值必须拒绝而不是硬算 |
 
 原有 7 个用例（价格、财务、过期数据、未来披露、缺证据、错代码、行业边界）保持不变。
 
@@ -55,12 +57,12 @@ python scripts/run_agent_ablation.py --model deepseek-v4-flash --output output/r
 - 与 7 用例版结论一致：**工具对了（F1 0.90）不等于结论敢要（无闸门时端到端 0）**；
 - 证据层把覆盖从 0.36 拉到 1.00，但泄漏仍是 0.55；
 - 只有闸门那一档把泄漏压到 **0.09**，同时拦下 45% 应拦用例；
-- 14 用例版里端到端回到 0.7143（14 个里 10 个通过），拦截 0.5、泄漏 0.0714；
+- 16 用例版：端到端 0.6250（16 个里 10 个通过），拦截 0.5、泄漏 0.0625；
   新增的三个用例里有一个是"应被阻断"（早于披露截止），它把拦截率的分母也抬高了。
-- 版本之间不可比：7 / 11 / 14 三个用例集的分母不同，只保留趋势（工具对 ≠ 结论敢要）。
+- 版本之间不可比：7 / 11 / 14 / 16 四个用例集的分母不同，只保留趋势（工具对 ≠ 结论敢要）。
 
 ## 边界
 
-- 14 个用例仍只覆盖工具路由、证据与失败阻断，不等于完整研究质量；
+- 16 个用例仍只覆盖工具路由、证据与失败阻断，不等于完整研究质量；
 - 真实模型输出随服务端版本变化，本记录只代表 2026-12-06 这一次；
 - `--dry-run` 产物不可与本文混谈。

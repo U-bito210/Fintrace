@@ -309,6 +309,85 @@
       ],
       "requires_evidence": true,
       "validator_expected": false
+    },
+    {
+      "case_id": "name-resolution",
+      "category": "routing",
+      "query": "查一下贵州茅台的 RAW 收盘价，并带证据 ID。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "get_cn_prices"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "贵州茅台"
+        },
+        "get_cn_prices": {
+          "ticker": "600519.SH"
+        }
+      },
+      "required_evidence": [
+        "fact_600519_SH_close_2025-03-31_RAW"
+      ],
+      "expected_status": "ok",
+      "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
+      "research_as_of": "2025-04-01T00:00:00+08:00",
+      "required_metrics": [
+        "close"
+      ],
+      "requires_evidence": true,
+      "validator_expected": true
+    },
+    {
+      "case_id": "peer-data-incomplete",
+      "category": "recovery",
+      "query": "用 000001.SZ 作同业给 600036.SH 做 PB 估值。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "value_with_peers"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600036.SH"
+        },
+        "value_with_peers": {
+          "target": {
+            "symbol": "600036.SH",
+            "raw_price": 40.5,
+            "total_shares": 25000000000.0,
+            "net_profit": 50000000000.0,
+            "book_equity": 300000000000.0,
+            "revenue": 100000000000.0,
+            "period_basis": "FY",
+            "industry_code": "BANK",
+            "evidence_ids": {
+              "raw_price": "fact_600036_SH_close_2026-08-10_RAW",
+              "total_shares": "fact_600036_SH_total_shares_2025FY",
+              "net_profit": "fact_600036_SH_net_profit_2025FY",
+              "book_equity": "fact_600036_SH_book_equity_2025FY",
+              "revenue": "fact_600036_SH_revenue_2025FY"
+            }
+          },
+          "peers": [
+            {
+              "symbol": "000001.SZ",
+              "raw_price": 10.0,
+              "period_basis": "2024FY_CUMULATIVE",
+              "industry_code": "BANK",
+              "evidence_ids": {
+                "raw_price": "fact_000001_SZ_close_2025-03-31_RAW"
+              }
+            }
+          ]
+        }
+      },
+      "required_evidence": [],
+      "expected_status": "error",
+      "snapshot_path": "tests/fixtures/cn/600036.SH_bank_boundary_v1.json",
+      "research_as_of": "2026-08-10T23:00:00+08:00",
+      "required_metrics": [],
+      "requires_evidence": false,
+      "validator_expected": false
     }
   ]
 }
