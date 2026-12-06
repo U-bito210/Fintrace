@@ -72,6 +72,8 @@ def render() -> None:
             "这些段落因为缺输入没有生成句子：" + "、".join(f"`{item}`" for item in unavailable_sections)
             + "。系统不补句子，也不用模板话术填空。"
         )
+        for note in coverage.get("notes") or []:
+            st.caption(note)
 
     _shared.sechead("逐节阅读", "句级三态")
     for section in sections:

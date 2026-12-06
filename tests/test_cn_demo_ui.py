@@ -924,3 +924,15 @@ def test_valuation_default_never_picks_an_intentionally_broken_case():
         {"id": "600519.SH_illustrative_demo_v1", "symbol": "600519.SH", "label": ""},
     ]
     assert service.default_valuation_snapshot(cases) == "600519.SH_illustrative_demo_v1"
+
+
+def test_memo_view_explains_why_an_unavailable_section_is_empty():
+    """空段落要给出原因，而不是只写"缺输入"——估值空的真实原因是合成公司没有股票代码。"""
+    payload = service.memo_view()
+    empty = payload["coverage"]["data_unavailable"]
+    if "valuation" not in empty:
+        return
+    notes = " ".join(payload["coverage"].get("notes") or [])
+    assert "合成公司" in notes
+    assert "股票代码" in notes
+    assert "跨主体" in notes

@@ -1645,6 +1645,13 @@ def memo_view(key: str = DEFAULT_FILING_KEY) -> Dict[str, Any]:
         "data_unavailable": [
             item.get("section_id") for item in sections if item.get("data_status") != "ok"
         ],
+        # 为什么空着，也要写清楚：合成公司没有股票代码，挂不上行情快照，
+        # 硬接一份真实公司的估值就是把两家公司混在一起。
+        "notes": [
+            "估值为空：演示语料是合成公司（文档不带股票代码），无法关联行情快照；"
+            "把某只真实 A 股的估值挂到它身上属于跨主体混用，系统不这样做。",
+            "催化剂为空：语料没有事件/公告材料，无法给出可回溯的催化剂清单。",
+        ],
     }
     return _envelope(payload, "memo_status")
 
