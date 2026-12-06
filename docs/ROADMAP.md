@@ -89,7 +89,9 @@
       敏感性矩阵含非数值格子时校验器会抛异常（等于替调用方做了通过判定），
       现在返回 `sensitivity_values_not_numeric`。`finfuzz_validator` 也已到 100%（16 条：
       报告形状、行/结果一一对应、阶段归因、等价样本账、总体可复算、逐错误类型行、spec 形状）。
-      下一批：`fragility_validator`（82%，需要先用现有图夹具构造报告再逐条破坏）。
+      `fragility_validator` 也到 100%（16 条：割集真伪/最小性/完整性、阈值白名单与来源解析、
+      距离可复算与 at_threshold/violated 自洽、单点一致性、节点解析、状态一致性、输入透明性）。
+      **五个校验器（valuation / conflict / acme / finfuzz / fragility）均 100%。**
 - [ ] Python 版本统一（文档写 3.11、CI 跑 3.11/3.12、本机测试环境 3.12）
 - [ ] 让 26 条需要真实快照的用例也能在 clone 上跑（license-safe 的确定性夹具，替代 skip）
 - [ ] 任务队列 SQLite 化（当前本地 JSON + 线程池，适合单机 Demo）
