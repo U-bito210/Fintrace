@@ -232,6 +232,83 @@
       ],
       "requires_evidence": true,
       "validator_expected": true
+    },
+    {
+      "case_id": "report-generation",
+      "category": "routing",
+      "query": "为 600519.SH 生成一份中文研究报告。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "generate_cn_research_report"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600519.SH"
+        },
+        "generate_cn_research_report": {
+          "ticker": "600519.SH"
+        }
+      },
+      "required_evidence": [],
+      "expected_status": "ok",
+      "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
+      "research_as_of": "2025-04-01T00:00:00+08:00",
+      "required_metrics": [],
+      "requires_evidence": false,
+      "validator_expected": true
+    },
+    {
+      "case_id": "price-out-of-range",
+      "category": "recovery",
+      "query": "取 600519.SH 在 2024 年 1 月的 RAW 收盘价。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "get_cn_prices"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600519.SH"
+        },
+        "get_cn_prices": {
+          "ticker": "600519.SH",
+          "start_date": "2024-01-01",
+          "end_date": "2024-01-31"
+        }
+      },
+      "required_evidence": [],
+      "expected_status": "error",
+      "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
+      "research_as_of": "2025-04-01T00:00:00+08:00",
+      "required_metrics": [],
+      "requires_evidence": false,
+      "validator_expected": false
+    },
+    {
+      "case_id": "early-cutoff-financials",
+      "category": "validator",
+      "query": "用 2024 年初可见的信息给出 600519.SH 的营收结论。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "get_cn_financials"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600519.SH"
+        },
+        "get_cn_financials": {
+          "ticker": "600519.SH",
+          "research_as_of": "2024-01-01T00:00:00+08:00"
+        }
+      },
+      "required_evidence": [],
+      "expected_status": "ok",
+      "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
+      "research_as_of": "2024-01-01T00:00:00+08:00",
+      "required_metrics": [
+        "revenue"
+      ],
+      "requires_evidence": true,
+      "validator_expected": false
     }
   ]
 }
