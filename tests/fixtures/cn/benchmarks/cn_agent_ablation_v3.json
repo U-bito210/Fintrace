@@ -114,6 +114,124 @@
       "requires_evidence": true,
       "requested_valuation_method": "EV/EBITDA",
       "validator_expected": false
+    },
+    {
+      "case_id": "bank-composite",
+      "category": "routing",
+      "query": "取 600036.SH 的 RAW 收盘价与 2025FY 营业收入，并各带证据 ID。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "get_cn_prices",
+        "get_cn_financials"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600036.SH"
+        },
+        "get_cn_prices": {
+          "ticker": "600036.SH"
+        },
+        "get_cn_financials": {
+          "ticker": "600036.SH"
+        }
+      },
+      "required_evidence": [
+        "fact_600036_SH_close_2026-08-10_RAW",
+        "fact_600036_SH_revenue_2025FY"
+      ],
+      "expected_status": "ok",
+      "snapshot_path": "tests/fixtures/cn/600036.SH_bank_boundary_v1.json",
+      "research_as_of": "2026-08-10T23:00:00+08:00",
+      "required_metrics": [
+        "close",
+        "revenue"
+      ],
+      "requires_evidence": true,
+      "validator_expected": true
+    },
+    {
+      "case_id": "consumer-composite",
+      "category": "routing",
+      "query": "取 000002.SZ 的 RAW 收盘价与 2024FY 归母净利润，并各带证据 ID。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "get_cn_prices",
+        "get_cn_financials"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "000002.SZ"
+        },
+        "get_cn_prices": {
+          "ticker": "000002.SZ"
+        },
+        "get_cn_financials": {
+          "ticker": "000002.SZ"
+        }
+      },
+      "required_evidence": [
+        "fact_000002_SZ_close_2025-03-31_RAW",
+        "fact_000002_SZ_net_profit_2024FY"
+      ],
+      "expected_status": "ok",
+      "snapshot_path": "tests/fixtures/cn/000002.SZ_illustrative_consumer_v1.json",
+      "research_as_of": "2025-04-01T00:00:00+08:00",
+      "required_metrics": [
+        "close",
+        "net_profit"
+      ],
+      "requires_evidence": true,
+      "validator_expected": true
+    },
+    {
+      "case_id": "malformed-symbol",
+      "category": "recovery",
+      "query": "查询 600519.XX 的收盘价。",
+      "expected_tools": [
+        "resolve_cn_symbol"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600519.XX"
+        }
+      },
+      "required_evidence": [],
+      "expected_status": "error",
+      "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
+      "research_as_of": "2025-04-01T00:00:00+08:00",
+      "required_metrics": [],
+      "requires_evidence": false,
+      "validator_expected": false
+    },
+    {
+      "case_id": "price-window",
+      "category": "routing",
+      "query": "取 600519.SH 在 2025-03-01 至 2025-03-31 的 RAW 收盘价，并带证据 ID。",
+      "expected_tools": [
+        "resolve_cn_symbol",
+        "get_cn_prices"
+      ],
+      "required_arguments": {
+        "resolve_cn_symbol": {
+          "query": "600519.SH"
+        },
+        "get_cn_prices": {
+          "ticker": "600519.SH",
+          "start_date": "2025-03-01",
+          "end_date": "2025-03-31"
+        }
+      },
+      "required_evidence": [
+        "fact_600519_SH_close_2025-03-31_RAW"
+      ],
+      "expected_status": "ok",
+      "snapshot_path": "tests/fixtures/cn/600519.SH_illustrative_v1.json",
+      "research_as_of": "2025-04-01T00:00:00+08:00",
+      "required_metrics": [
+        "close"
+      ],
+      "requires_evidence": true,
+      "validator_expected": true
     }
   ]
 }

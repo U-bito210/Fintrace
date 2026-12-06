@@ -72,7 +72,7 @@ BANK_FIXTURE = Path(__file__).parent / "fixtures" / "cn" / "600036.SH_bank_bound
 
 def test_ablation_v3_has_required_case_distribution():
     cases = load_cases(ABLATION_CASES)
-    assert len(cases) == 7
+    assert len(cases) == 11
     categories = {case.category for case in cases}
     assert {"routing", "validator", "recovery"} <= categories
     case_ids = {case.case_id for case in cases}
@@ -745,4 +745,4 @@ def test_agent_ablation_e2e_dry_run():
         for variant in ABLATION_VARIANTS:
             assert variant in report["metrics"]
             assert variant in report["detailed_results"]
-            assert len(report["detailed_results"][variant]) == 7  # all 7 cases
+            assert len(report["detailed_results"][variant]) == 11  # 全部用例（2026-12-06 从 7 扩到 11）
