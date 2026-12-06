@@ -130,7 +130,11 @@ def validate_temporal(
 
     # -- 3. 超集 ----------------------------------------------------------
     for item in state_diff:
-        node_id = str(item.get("node_id"))
+        # `str(None)` == "None" 是这里最容易漏的一点：缺 node_id 的条目会被当成
+        # 一个名叫 None 的节点，后面既不报"缺 id"，还会污染超集判断。
+        node_id = str(item.get("node_id") or "")
+        if not node_id:
+            continue
         if node_id not in affected:
             errors.append(
                 f"subgraph_not_superset_of_state_diff:{node_id}"
@@ -141,7 +145,7 @@ def validate_temporal(
             errors.append(
                 f"subgraph_missing_changed_node:{node_id}（改动的节点自己当然属于受影响）"
             )
-    diff_nodes = {str(item.get("node_id")) for item in state_diff}
+    diff_nodes = {str(item.get("node_id")) for item in state_diff if item.get("node_id")}
     for old_id in _superseded_old_ids(report):
         if old_id not in affected:
             errors.append(
@@ -151,8 +155,8 @@ def validate_temporal(
 
     # -- 2. 可回溯 --------------------------------------------------------
     for item in state_diff:
-        node_id = str(item.get("node_id"))
-        node_type = str(item.get("node_type"))
+        node_id = str(item.get("node_id") or "")
+        node_type = str(item.get("node_type") or "")
         before = item.get("before")
         after = item.get("after")
         if not node_id:
